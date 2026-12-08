@@ -64,13 +64,13 @@
 
 ## 7. 已知缺口（发版时必须如实写在发布说明）
 
-当前（v0.7.4）仍缺：
+当前（v0.7.12）仍缺：
 
-- 原生后端不支持：`to_int`、`str`、`upper/lower/substr/find`、`read_file/write_file`、闭包、函数值、浮点
+- 原生后端不支持：`read_file` / `write_file`（解释器专属）、闭包与函数值、浮点
 - 原生数组：元素只能是整数，`push` 上限 8
 - FFI：仅整数参数/返回值，无指针与字符串
 - 无包管理器、无模块系统、无 `try/catch`
-- 自举仅到 stage-1（Breeze 写的前端能处理 Breeze 子集），stage-2 未开始
+- 自举仅到 stage-1（Breeze 写的前端能处理 Breeze 子集），stage-2 未开始（缺结构体与字符串元素数组）
 
 ---
 
