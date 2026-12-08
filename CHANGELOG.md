@@ -59,8 +59,9 @@ emits standalone Windows executables without any external assembler or linker.
   literals, so `push` never reallocates in this version
 - out-of-range access and `push` past capacity call `ExitProcess(2)`, matching the
   interpreter's exit code
-- arrays passed as function parameters are **not** typed by the native backend yet,
-  so `len(param)` still needs `breeze eval`
+- arrays passed as function parameters work natively: `len(param)` reads the length
+  word and `param[i]` indexes it (the backend treats an unknown local used with `len`
+  as an array parameter)
 
 ### Known limitations (documented, not hidden)
 
@@ -75,9 +76,9 @@ emits standalone Windows executables without any external assembler or linker.
 
 | Suite | Result |
 |---|---|
-| `tests/test_lang.ps1` | 14 PASS / 0 FAIL |
-| `tests/test_jit.ps1` | 8 PASS / 6 SKIP / 0 FAIL |
-| `tests/test_build.ps1` | 8 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_lang.ps1` | 15 PASS / 0 FAIL |
+| `tests/test_jit.ps1` | 9 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_build.ps1` | 9 PASS / 6 SKIP / 0 FAIL |
 | `tests/test_flame.ps1` | 28 PASS / 7 SKIP / 0 FAIL |
 | `tests/test_bootstrap.ps1` | PASS (stage-1) |
 

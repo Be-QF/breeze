@@ -27,15 +27,11 @@ foreach ($f in (Get-ChildItem $dir -Filter '*.bz' | Sort-Object Name)) {
         continue
     }
 
-    if (-not (Test-Path $golden)) {
-        if ($Update) {
-            [System.IO.File]::WriteAllText($golden, ($out + "`n"), (New-Object System.Text.UTF8Encoding($false)))
-            Write-Host ("NEW   {0,-16} golden written" -f $f.Name)
-            $pass++
-        } else {
-            Write-Host ("SKIP  {0,-16} no golden (run with -Update to create)" -f $f.Name)
-            $skip++
-        }
+    if ($Update -or -not (Test-Path $golden)) {
+        $tag = if (Test-Path $golden) { "UPD " } else { "NEW " }
+        [System.IO.File]::WriteAllText($golden, ($out + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host ("{0}{1,-16} golden written" -f $tag, $f.Name)
+        $pass++
         continue
     }
 

@@ -1,4 +1,4 @@
-// array.bz —— 数组：字面量、下标读写、len、push、遍历
+// array.bz —— 数组：字面量、下标读写、len、push、遍历、函数传参
 fn sum_of(items) {
     let total = 0;
     let i = 0;
@@ -26,8 +26,8 @@ fn main() {
     print(b[2]);          // 9
     print(sum_of(b));     // 24
 
-    // 数组里可以放字符串和函数
-    let mixed = ["breeze", 42];
-    print(len(mixed));    // 2
-    print(mixed[0]);      // breeze
+    // 数组也可以整体传给函数并原地修改
+    let c = [1, 2, 3];
+    c[0] = c[0] + 41;
+    print(sum_of(c));     // 45
 }

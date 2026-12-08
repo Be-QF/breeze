@@ -476,11 +476,42 @@ private:
     }
 
     void gen_call(const Call* c, int temp) {
-        // len(array) -> load the length word
-        if (c->callee == "len" && c->args.size() == 1 && expr_is_arr(c->args[0].get())) {
-            gen_expr(c->args[0].get(), temp);
-            e_.b(0x48); e_.b(0x8B); e_.b(0x00);            // mov rax, [rax]
-            return;
+        // len(array) / len(string variable)
+        if (c->callee == "len" && c->args.size() == 1) {
+            const Expr* arg = c->args[0].get();
+            if (expr_is_arr(arg)) {
+                gen_expr(arg, temp);
+                e_.b(0x48); e_.b(0x8B); e_.b(0x00);        // mov rax, [rax]
+                return;
+            }
+            if (auto* v = dynamic_cast<const VarRef*>(arg)) {
+                // string variables keep {ptr, len} in two adjacent slots
+                if (cur_) {
+                    auto it = cur_->str_vars.find(v->name);
+                    if (it != cur_->str_vars.end() && it->second) {
+                        auto loc = cur_->locals.find(v->name);
+                        if (loc != cur_->locals.end()) {
+                            load_rax_at(slot_offset(loc->second + 1));
+                            return;
+                        }
+                    }
+                }
+                auto gs = global_is_str_.find(v->name);
+                if (gs != global_is_str_.end() && gs->second) {
+                    auto g = globals_.find(v->name);
+                    if (g != globals_.end()) {
+                        e_.mov_imm64(11, g->second);
+                        e_.b(0x49); e_.b(0x8B); e_.b(0x43); e_.b(0x08);  // mov rax,[r11+8]
+                        return;
+                    }
+                }
+                // unknown local: treat as an array parameter (len() has no meaning for ints)
+                if (cur_ && cur_->locals.count(v->name)) {
+                    gen_expr(arg, temp);
+                    e_.b(0x48); e_.b(0x8B); e_.b(0x00);
+                    return;
+                }
+            }
         }
         // push(array, value) -> append if capacity allows, return new length
         if (c->callee == "push" && c->args.size() == 2 && expr_is_arr(c->args[0].get())) {
@@ -707,19 +738,21 @@ private:
 
     void gen_index_assign(const IndexAssign* ia, int temp) {
         gen_expr(ia->base.get(), temp);
-        store_rax_at(slot_offset(temp));
+        store_rax_at(slot_offset(temp));               // ptr
         gen_expr(ia->index.get(), temp + 1);
-        e_.b(0x48); e_.b(0x89); e_.b(0xC1);            // mov rcx, rax (index)
+        store_rax_at(slot_offset(temp + 1));           // index (reloaded after the RHS runs)
         load_reg_at(11, slot_offset(temp));
+        load_reg_at(1, slot_offset(temp + 1));         // rcx = index
         const int l_bad = new_label();
         e_.b(0x48); e_.b(0x83); e_.b(0xF9); e_.b(0x00);          // cmp rcx, 0
         jump_to(e_.jcc(0x8C), l_bad);                             // jl bad
         e_.b(0x49); e_.b(0x3B); e_.b(0x0B);                      // cmp rcx, [r11]
         jump_to(e_.jcc(0x8D), l_bad);                             // jge bad
-        gen_expr(ia->value.get(), temp + 2);           // rax = value
-        e_.b(0x50);                                     // push rax
-        load_reg_at(11, slot_offset(temp));             // r11 = ptr
-        e_.b(0x58);                                     // pop rax
+        gen_expr(ia->value.get(), temp + 2);           // rax = value (clobbers rcx/r11)
+        store_rax_at(slot_offset(temp + 2));
+        load_reg_at(11, slot_offset(temp));            // r11 = ptr again
+        load_reg_at(1, slot_offset(temp + 1));         // rcx = index again
+        load_rax_at(slot_offset(temp + 2));            // rax = value
         e_.b(0x49); e_.b(0x89); e_.b(0x44); e_.b(0xCB); e_.b(0x10);  // mov [r11+rcx*8+16], rax
         const int l_ok = new_label();
         jump_to(e_.jmp(), l_ok);
