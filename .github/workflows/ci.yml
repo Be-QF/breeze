@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 (g++)
+        run: choco install mingw -y --no-progress
+
+      - name: Show toolchain
+        run: |
+          g++ --version | Select-Object -First 1
+          cmake --version | Select-Object -First 1
+
+      - name: Build
+        run: .\build.ps1
+
+      - name: Version
+        run: .\breeze\breeze.exe --version
+
+      - name: Test - source language goldens
+        run: .\tests\test_lang.ps1
+
+      - name: Test - native JIT vs interpreter
+        run: .\tests\test_jit.ps1
+
+      - name: Test - standalone exe vs interpreter
+        run: .\tests\test_build.ps1
+
+      - name: Test - bytecode JIT vs VM
+        run: .\tests\test_flame.ps1
+
+      - name: Test - bootstrap stage-1
+        run: .\tests\test_bootstrap.ps1
+
+      - name: Upload built binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: breeze-win64
+          path: breeze/breeze.exe
+          if-no-files-found: error

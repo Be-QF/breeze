@@ -136,7 +136,8 @@ path/to/file.bz:12:9: error[E0104]: undefined variable 'lenght'
 v0.6 范围：
 - **PE32+（Windows x64）**：`.text` / `.rdata` / `.data` / 导入表（`kernel32.dll` 的 `WriteFile`/`GetStdHandle`/`ExitProcess`）/ 重定位表（固定基址 + ASLR 关闭）。
 - **ELF64（Linux x86-64）**：v0.7，段头 + `PT_LOAD`，静态 syscall 入口。
-- **不做**：动态库导出（v0.8）、PDB 符号（v0.8）、增量 `.obj` 复用（v0.7 用函数级缓存绕过）。
+- **已实现**（v0.6）：PE32+ 单段代码 + 导入表 + 固定基址；`breeze build` 直接产出可双击 exe。
+- **未做**：动态库导出（v0.8）、PDB 符号（v0.8）、增量 `.obj` 复用（v0.7 用函数级缓存绕过）。
 
 风险与兜底：PE 写出器出错会产出"双击就崩"的 exe。缓解手段——`breeze build --emit-obj` 保留目标文件，可用 `objdump` 交叉验证；CI 里每个示例都要真实执行并比对输出。
 
