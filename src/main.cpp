@@ -39,7 +39,19 @@ void print_usage(std::ostream& os) {
           "\n"
           "Options:\n"
           "  -h, --help            show this help\n"
-          "  -v, --version         show version\n";
+          "  -v, --version         show version\n"
+          "\n"
+          "Exit codes:\n"
+          "  0  success\n"
+          "  1  usage error (unknown command / missing argument)\n"
+          "  2  source or file error\n"
+          "  3  execution error (runtime failure or rejected by a backend)\n"
+          "\n"
+          "Examples:\n"
+          "  breeze                                   interactive REPL\n"
+          "  breeze eval  examples\\lang\\fib.bz       run the reference interpreter\n"
+          "  breeze jit   examples\\lang\\fib.bz       compile to x86-64 and run\n"
+          "  breeze build examples\\bench\\fib30.bz    emit a standalone .exe\n";
 }
 
 }  // namespace
