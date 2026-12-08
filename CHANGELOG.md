@@ -3,6 +3,20 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.3] — 2026-12-08
+
+`breeze jit` now supports foreign calls too.
+
+### Added
+
+- the JIT resolves every `extern fn` through LoadLibraryA/GetProcAddress at start-up
+  and parks the address in a data-area cell; generated code reads the cell and calls
+- `ffi.bz` runs identically under `eval`, `jit` and a standalone exe (42 / 7 / 5)
+
+### Tests
+
+lang 16, jit 11, build 11, flame 28, bootstrap PASS
+
 ## [0.7.2] — 2026-12-08
 
 Standard library: `min` / `max` / `clamp`, plus a written reference.

@@ -1072,7 +1072,27 @@ bool cmd_jit(const std::string& path) {
     *writefile_cell = reinterpret_cast<uint64_t>(p_writefile);
     *exit_cell = reinterpret_cast<uint64_t>(GetProcAddress(k32, "ExitProcess"));
 
-    CodeGen gen(data_base, data_base, data_base + 8, false, 0, data_base + 16);
+    // Resolve every extern declared by the program and park its address in a
+    // cell right after the runtime cells. The generated code reads the cell.
+    std::unordered_map<std::string, uint64_t> extern_cells;
+    uint64_t cell_cursor = data_base + 24;
+    for (const auto& ex : program.externs) {
+        HMODULE h = LoadLibraryA(ex->lib.c_str());
+        FARPROC sym = h ? GetProcAddress(h, ex->name.c_str()) : nullptr;
+        if (!sym) {
+            std::cerr << "breeze: jit: cannot resolve '" << ex->name << "' in '" << ex->lib
+                      << "'\n";
+            VirtualFree(mem, 0, MEM_RELEASE);
+            return false;
+        }
+        *reinterpret_cast<uint64_t*>(cell_cursor) = reinterpret_cast<uint64_t>(sym);
+        extern_cells[ex->name] = cell_cursor;
+        cell_cursor += 8;
+    }
+    const uint64_t data_start = cell_cursor - data_base;   // bytes reserved before program data
+
+    CodeGen gen(data_base + (cell_cursor - (data_base + 24)), data_base, data_base + 8, false, 0,
+                data_base + 16, extern_cells);
     CodeBlob blob;
     try {
         blob = gen.compile(program);
@@ -1090,7 +1110,7 @@ bool cmd_jit(const std::string& path) {
 
     std::copy(blob.code.begin(), blob.code.end(), mem);
     if (!blob.data.empty()) {
-        std::copy(blob.data.begin(), blob.data.end(), mem + (kBlock / 2) + 24);
+        std::copy(blob.data.begin(), blob.data.end(), mem + (kBlock / 2) + data_start);
     }
 
     // JIT_DUMP=1 dumps the generated machine code for objdump inspection.
