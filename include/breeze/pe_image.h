@@ -34,6 +34,8 @@ constexpr uint64_t kPeRdataRva = 0x2000ull;
 constexpr uint64_t kPeGlobalsRva = kPeRdataRva + 0x10ull;  // first global slot
 
 // Builds a PE32+ image around `code`. The code's entry point must be at offset 0.
-bool build_pe_image(const std::vector<uint8_t>& code, PeImage& out);
+bool build_pe_image(const std::vector<uint8_t>& code,
+                   const std::vector<uint8_t>& data,
+                   PeImage& out);
 
 }  // namespace breeze

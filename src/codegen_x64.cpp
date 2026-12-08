@@ -38,6 +38,14 @@ struct Unsupported : std::runtime_error {
     Unsupported(const std::string& what) : std::runtime_error(what) {}
 };
 
+// Machine code plus the data-area bytes that must land right after it
+// (globals + string pool). JIT copies both into the executable block; the PE
+// writer drops `data` into .rdata at offset 0x10.
+struct CodeBlob {
+    std::vector<uint8_t> code;
+    std::vector<uint8_t> data;
+};
+
 class Emitter {
 public:
     std::vector<uint8_t> code;
@@ -96,11 +104,13 @@ public:
     // stub that calls GetStdHandle.
     CodeGen(uint64_t data_base, uint64_t stdout_slot, uint64_t writefile_slot,
             bool exe_mode = false, uint64_t getstd_slot = 0)
-        : data_base_(data_base), data_cursor_(data_base),
+        : data_base_(data_base + 16), data_cursor_(data_base + 16),
           stdout_slot_(stdout_slot), writefile_slot_(writefile_slot),
           exe_mode_(exe_mode), getstd_slot_(getstd_slot) {}
 
-    std::vector<uint8_t> compile(const Program& program) {
+    CodeBlob compile(const Program& program) {
+        newline_addr_ = alloc_string("\r\n");   // stable CRLF literal for print(str)
+
         const FnDecl* main_fn = nullptr;
         for (const auto& fn : program.functions) {
             if (fn->name == "main") main_fn = fn.get();
@@ -139,7 +149,14 @@ public:
         }
 
         for (const auto& p : patches_) e_.patch(p.first, label_pos_[p.second]);
-        return e_.code;
+
+        CodeBlob blob;
+        blob.code = std::move(e_.code);
+        blob.data = std::move(data_image_);
+        if (blob.data.size() < data_cursor_ - data_base_) {
+            blob.data.resize(static_cast<size_t>(data_cursor_ - data_base_), 0);
+        }
+        return blob;
     }
 
     uint64_t data_used() const { return data_cursor_ - data_base_; }
@@ -150,6 +167,7 @@ private:
         int next_slot = 0;
         int epilogue = 0;
         bool global_context = false;
+        std::vector<std::pair<int, int>> loops;   // {continue target, break target}
     };
 
     Emitter e_;
@@ -162,6 +180,8 @@ private:
     std::unordered_map<std::string, int> fn_labels_;
     std::unordered_map<std::string, uint64_t> globals_;
     std::unordered_map<int, size_t> label_pos_;
+    std::vector<uint8_t> data_image_;   // bytes for [data_base_+16, data_cursor_)
+    uint64_t newline_addr_ = 0;
     std::vector<std::pair<int, int>> patches_;
     int next_label_ = 1;
     FnState* cur_ = nullptr;
@@ -192,10 +212,26 @@ private:
         e_.b32(static_cast<uint32_t>(off));
     }
 
+    void grow_data() {
+        const uint64_t used = data_cursor_ - data_base_;
+        if (used > 4000) throw Unsupported("data area overflow (globals + string pool)");
+        if (data_image_.size() < used) data_image_.resize(static_cast<size_t>(used), 0);
+    }
+
     uint64_t alloc_global() {
         uint64_t addr = data_cursor_;
         data_cursor_ += 8;
-        if (data_cursor_ - data_base_ > 1000) throw Unsupported("too many globals");
+        grow_data();
+        return addr;
+    }
+
+    uint64_t alloc_string(const std::string& s) {
+        uint64_t addr = data_cursor_;
+        const uint64_t padded = (static_cast<uint64_t>(s.size()) + 8) & ~static_cast<uint64_t>(7);
+        data_cursor_ += padded;
+        grow_data();
+        std::copy(s.begin(), s.end(),
+                  data_image_.begin() + static_cast<std::ptrdiff_t>(addr - data_base_));
         return addr;
     }
 
@@ -484,6 +520,32 @@ private:
         e_.b(0x9D);                                      // popfq
     }
 
+    // Write a known-length string, then CRLF (matching `breeze eval`).
+    void emit_print_str(uint64_t addr, uint64_t len) {
+        auto write = [&](uint64_t ptr, uint64_t n) {
+            e_.b(0x48); e_.b(0xA1); e_.b64(stdout_slot_);    // mov rax, [stdout_slot]
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // mov rcx, rax
+            e_.b(0x48); e_.b(0xBA); e_.b64(ptr);             // mov rdx, ptr
+            e_.b(0x49); e_.b(0xB8); e_.b64(n);               // mov r8, len
+            e_.b(0x4C); e_.b(0x8D); e_.b(0x4C); e_.b(0x24); e_.b(0x28);  // lea r9,[rsp+40]
+            e_.b(0x48); e_.b(0xC7); e_.b(0x44); e_.b(0x24); e_.b(0x20); e_.b32(0);
+            e_.b(0x48); e_.b(0xA1); e_.b64(writefile_slot_); // mov rax, [writefile_slot]
+            e_.b(0xFF); e_.b(0xD0);                          // call rax
+        };
+        e_.b(0x9C);                                      // pushfq
+        e_.b(0x50); e_.b(0x51); e_.b(0x52); e_.b(0x57);
+        e_.b(0x41); e_.b(0x50); e_.b(0x41); e_.b(0x51);
+        e_.b(0x49); e_.b(0x89); e_.b(0xE5);              // mov r13, rsp
+        e_.b(0x48); e_.b(0x83); e_.b(0xE4); e_.b(0xF0);  // and rsp, -16
+        e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x50);  // sub rsp, 80
+        write(addr, len);
+        write(newline_addr_, 2);
+        e_.b(0x4C); e_.b(0x89); e_.b(0xEC);              // mov rsp, r13
+        e_.b(0x41); e_.b(0x59); e_.b(0x41); e_.b(0x58);
+        e_.b(0x5F); e_.b(0x5A); e_.b(0x59); e_.b(0x58);
+        e_.b(0x9D);                                      // popfq
+    }
+
     // ---- statements ----
     void gen_stmt(const Stmt* s) {
         if (auto* let = dynamic_cast<const LetStmt*>(s)) {
@@ -500,6 +562,10 @@ private:
             return;
         }
         if (auto* p = dynamic_cast<const PrintStmt*>(s)) {
+            if (auto* lit = dynamic_cast<const StrLit*>(p->value.get())) {
+                emit_print_str(alloc_string(lit->value), lit->value.size());
+                return;
+            }
             gen_expr(p->value.get(), kTempBase);
             emit_print_rax();
             return;
@@ -528,9 +594,21 @@ private:
             gen_expr(w->cond.get(), kTempBase);
             e_.b(0x48); e_.b(0x85); e_.b(0xC0);          // test rax, rax
             jump_to(e_.jcc(0x84), l_end);                 // je end
+            cur_->loops.push_back({l_loop, l_end});
             for (const auto& st : w->body) gen_stmt(st.get());
+            cur_->loops.pop_back();
             jump_to(e_.jmp(), l_loop);
             place(l_end);
+            return;
+        }
+        if (dynamic_cast<const BreakStmt*>(s)) {
+            if (cur_->loops.empty()) throw Unsupported("'break' outside of a loop");
+            jump_to(e_.jmp(), cur_->loops.back().second);
+            return;
+        }
+        if (dynamic_cast<const ContinueStmt*>(s)) {
+            if (cur_->loops.empty()) throw Unsupported("'continue' outside of a loop");
+            jump_to(e_.jmp(), cur_->loops.back().first);
             return;
         }
         if (auto* r = dynamic_cast<const ReturnStmt*>(s)) {
@@ -576,9 +654,9 @@ bool cmd_jit(const std::string& path) {
     *writefile_cell = reinterpret_cast<uint64_t>(p_writefile);
 
     CodeGen gen(data_base, data_base, data_base + 8);
-    std::vector<uint8_t> code;
+    CodeBlob blob;
     try {
-        code = gen.compile(program);
+        blob = gen.compile(program);
     } catch (const Unsupported& e) {
         std::cerr << "breeze: jit: " << e.what() << "\n";
         std::cerr << "        (semantics are defined by 'breeze eval'; this is the native backend's "
@@ -591,16 +669,19 @@ bool cmd_jit(const std::string& path) {
         return false;
     }
 
-    std::copy(code.begin(), code.end(), mem);
+    std::copy(blob.code.begin(), blob.code.end(), mem);
+    if (!blob.data.empty()) {
+        std::copy(blob.data.begin(), blob.data.end(), mem + (kBlock / 2) + 16);
+    }
 
     // JIT_DUMP=1 dumps the generated machine code for objdump inspection.
     if (GetEnvironmentVariableA("JIT_DUMP", NULL, 0) != 0) {
         std::ofstream df(path + ".x64.bin", std::ios::binary);
-        df.write(reinterpret_cast<const char*>(code.data()),
-                 static_cast<std::streamsize>(code.size()));
+        df.write(reinterpret_cast<const char*>(blob.code.data()),
+                 static_cast<std::streamsize>(blob.code.size()));
     }
 
-    const size_t code_bytes = ((code.size() + 0xFFF) & ~static_cast<size_t>(0xFFF));
+    const size_t code_bytes = ((blob.code.size() + 0xFFF) & ~static_cast<size_t>(0xFFF));
     DWORD old = 0;
     VirtualProtect(mem, code_bytes, PAGE_EXECUTE_READ, &old);
 
@@ -626,10 +707,10 @@ bool cmd_build(const std::string& path) {
     const uint64_t getstd_slot = iat_va + 0;               // IAT[0] = GetStdHandle
     const uint64_t writefile_slot = iat_va + 8;            // IAT[1] = WriteFile
 
-    CodeGen gen(kPeImageBase + kPeGlobalsRva, stdout_slot, writefile_slot, true, getstd_slot);
-    std::vector<uint8_t> code;
+    CodeGen gen(kPeImageBase + kPeRdataRva, stdout_slot, writefile_slot, true, getstd_slot);
+    CodeBlob blob;
     try {
-        code = gen.compile(program);
+        blob = gen.compile(program);
     } catch (const Unsupported& e) {
         std::cerr << "breeze: build: " << e.what() << "\n";
         std::cerr << "        (try 'breeze eval' or 'breeze jit' for the current coverage)\n";
@@ -640,7 +721,7 @@ bool cmd_build(const std::string& path) {
     }
 
     PeImage img;
-    if (!build_pe_image(code, img)) {
+    if (!build_pe_image(blob.code, blob.data, img)) {
         std::cerr << "breeze: build: code too large for a single .text page\n";
         return false;
     }
@@ -656,7 +737,8 @@ bool cmd_build(const std::string& path) {
     f.close();
 
     std::cout << "Built native executable: " << out << "\n";
-    std::cout << "  code " << code.size() << " bytes, image " << img.bytes.size() << " bytes, "
+    std::cout << "  code " << blob.code.size() << " bytes, data " << blob.data.size()
+              << " bytes, image " << img.bytes.size() << " bytes, "
               << "entry RVA 0x" << std::hex << img.text_rva << std::dec << "\n";
     return true;
 }

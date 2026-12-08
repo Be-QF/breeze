@@ -49,7 +49,9 @@ void put_bytes(std::vector<uint8_t>& b, size_t at, const void* src, size_t n) {
 
 }  // namespace
 
-bool build_pe_image(const std::vector<uint8_t>& code, PeImage& out) {
+bool build_pe_image(const std::vector<uint8_t>& code,
+                   const std::vector<uint8_t>& data,
+                   PeImage& out) {
     if (code.empty()) return false;
     if (code.size() > kSectionAlign) return false;  // one page of code is plenty for now
 
@@ -151,6 +153,10 @@ bool build_pe_image(const std::vector<uint8_t>& code, PeImage& out) {
 
     // ---------------- .rdata ----------------
     const size_t rd = rdata_raw_off;
+
+    // Program data (globals + string pool) starts after the 16-byte slot area.
+    if (data.size() + 0x10 > kRdataImportDesc) return false;  // would collide with imports
+    if (!data.empty()) put_bytes(img, rd + 0x10, data.data(), data.size());
     const uint64_t base = kPeImageBase;
     const uint64_t rdata_va = base + kPeRdataRva;
 
