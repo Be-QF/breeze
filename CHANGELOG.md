@@ -32,9 +32,16 @@ emits standalone Windows executables without any external assembler or linker.
   - string values: `print-only in the native backend; concatenation and string variables arrive in v0.7`
   - arrays: `arrays are not supported by the native backend yet (v0.7)`
 
+### Native arrays (added)
+
+- array literals `[1, 2, 3]`, index reads with bounds checks, and `len(array)`
+  are compiled to native code; the layout is `[len][elem0][elem1]...` on a bump heap
+- out-of-range access calls `ExitProcess(2)`, matching the interpreter's exit code
+- index writes and `push` are still interpreter-only
+
 ### Known limitations (documented, not hidden)
 
-- Native backend does **not** support arrays, closures or function values yet —
+- Native backend does **not** support closures or function values yet —
   `breeze eval` does, and the tests record the gap as SKIP.
 - String values ARE supported natively: literals, string variables (two frame slots)
   and `+` concatenation through a bump heap in `.rdata` / the JIT data area.
@@ -45,9 +52,9 @@ emits standalone Windows executables without any external assembler or linker.
 
 | Suite | Result |
 |---|---|
-| `tests/test_lang.ps1` | 12 PASS / 0 FAIL |
-| `tests/test_jit.ps1` | 6 PASS / 6 SKIP / 0 FAIL |
-| `tests/test_build.ps1` | 6 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_lang.ps1` | 13 PASS / 0 FAIL |
+| `tests/test_jit.ps1` | 7 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_build.ps1` | 7 PASS / 6 SKIP / 0 FAIL |
 | `tests/test_flame.ps1` | 28 PASS / 7 SKIP / 0 FAIL |
 | `tests/test_bootstrap.ps1` | PASS (stage-1) |
 

@@ -14,7 +14,7 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 | 源码语言（表达式 / 变量 / 函数 / if / while / return / print / 字符串拼接） | ✅ 可用 |
 | 文本与文件（`len` / `s[i]` / `chr` / `read_file` / 全局 `let`） | ✅ 可用 |
 | 函数高级特性（函数值 / 高阶函数 / 闭包 / 默认参数 / break / continue） | ✅ 可用 |
-| 数组（字面量 / 下标读写 / `len` / `push`） | ✅ 可用（解释器层） |
+| 数组（字面量 / 下标读写 / `len` / `push`） | ✅ 可用（解释器层；原生后端支持字面量/索引读/`len`） |
 | 字符串标准库（`upper` / `lower` / `substr` / `find` / `len` / `ord` / `chr`） | ✅ 可用 |
 | 中文源码（关键字别名 / UTF-8 标识符 / 全角标点，可与英文混写） | ✅ 可用 |
 | **自举 stage-1**：Breeze 写的编译器处理 Breeze 源码 | ✅ **已跑通** |
@@ -64,10 +64,10 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 
 # 测试与基准
 .\tests\test_flame.ps1      # run / flame 双模式逐字节对比（28 PASS）
-.\tests\test_lang.ps1       # 源码语言 golden（12 PASS）
+.\tests\test_lang.ps1       # 源码语言 golden（13 PASS）
 .\tests\test_bootstrap.ps1  # 自举 stage-1 golden（PASS）
-.\tests\test_jit.ps1        # jit 输出必须等于 eval（6 PASS / 6 SKIP）
-.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（6 PASS / 6 SKIP）
+.\tests\test_jit.ps1        # jit 输出必须等于 eval（7 PASS / 6 SKIP）
+.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（7 PASS / 6 SKIP）
 .\tools\bench.ps1           # 启动 / 前端解析 / 原生码 vs gcc -O2
 ```
 

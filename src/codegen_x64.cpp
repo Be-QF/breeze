@@ -103,17 +103,17 @@ public:
     // from the host; EXE mode points them at the loader-filled IAT and a startup
     // stub that calls GetStdHandle.
     CodeGen(uint64_t data_base, uint64_t stdout_slot, uint64_t writefile_slot,
-            bool exe_mode = false, uint64_t getstd_slot = 0)
-        : data_base_(data_base + 16), data_cursor_(data_base + 16),
+            bool exe_mode = false, uint64_t getstd_slot = 0, uint64_t exit_slot = 0)
+        : data_base_(data_base + 24), data_cursor_(data_base + 24),
           stdout_slot_(stdout_slot), writefile_slot_(writefile_slot),
-          exe_mode_(exe_mode), getstd_slot_(getstd_slot) {}
+          exe_mode_(exe_mode), getstd_slot_(getstd_slot), exit_slot_(exit_slot) {}
 
     CodeBlob compile(const Program& program) {
         newline_addr_ = alloc_string("\r\n");   // stable CRLF literal for print(str)
 
         // A bump heap for string concatenation lives at data_base + 0x1000.
         heap_cursor_addr_ = alloc_global();
-        heap_start_ = data_base_ + 0x1000;
+        heap_start_ = data_base_ + 0x200;   // inside .rdata, below the import tables
         {
             e_.b(0x48); e_.b(0xB8); e_.b64(heap_cursor_addr_);  // mov rax, &cursor
             e_.b(0x48); e_.b(0xBA); e_.b64(heap_start_);        // mov rdx, heap_start
@@ -137,18 +137,26 @@ public:
             e_.b(0x48); e_.b(0x83); e_.b(0xC4); e_.b(0x28);  // add rsp, 0x28
         }
 
-        // ---- entry stub: align, call main, restore, return ----
+        // ---- entry stub: save every non-volatile register we may clobber ----
+        // (rbx/rsi/rdi are Win64 non-volatile; string concat uses rsi/rdi for rep movsb,
+        //  print uses r13/r14, and r12 is our stack anchor)
+        e_.b(0x53);                          // push rbx
+        e_.b(0x56);                          // push rsi
+        e_.b(0x57);                          // push rdi
         e_.b(0x41); e_.b(0x54);              // push r12
-        e_.b(0x41); e_.b(0x55);              // push r13  (print uses it as scratch)
-        e_.b(0x41); e_.b(0x56);              // push r14  (print uses it as sign flag)
+        e_.b(0x41); e_.b(0x55);              // push r13
+        e_.b(0x41); e_.b(0x56);              // push r14
         e_.b(0x49); e_.b(0x89); e_.b(0xE4);  // mov r12, rsp
-        e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x20);  // sub rsp, 32 (shadow)
+        e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x28);  // sub rsp, 40 (shadow + align 16)
         int call_main = e_.call();
         jump_to(call_main, fn_labels_["main"]);
         e_.b(0x4C); e_.b(0x89); e_.b(0xE4);  // mov rsp, r12
         e_.b(0x41); e_.b(0x5E);              // pop r14
         e_.b(0x41); e_.b(0x5D);              // pop r13
         e_.b(0x41); e_.b(0x5C);              // pop r12
+        e_.b(0x5F);                          // pop rdi
+        e_.b(0x5E);                          // pop rsi
+        e_.b(0x5B);                          // pop rbx
         e_.b(0xC3);                          // ret
 
         // ---- compile every function ----
@@ -178,6 +186,7 @@ private:
         bool global_context = false;
         std::vector<std::pair<int, int>> loops;   // {continue target, break target}
         std::unordered_map<std::string, bool> str_vars;   // local name -> is string
+        std::unordered_map<std::string, bool> arr_vars;   // local name -> is array
     };
 
     Emitter e_;
@@ -187,12 +196,14 @@ private:
     uint64_t writefile_slot_;
     bool exe_mode_ = false;
     uint64_t getstd_slot_ = 0;
+    uint64_t exit_slot_ = 0;
     std::unordered_map<std::string, int> fn_labels_;
     std::unordered_map<std::string, uint64_t> globals_;
     std::unordered_map<int, size_t> label_pos_;
     std::vector<uint8_t> data_image_;   // bytes for [data_base_+16, data_cursor_)
     uint64_t newline_addr_ = 0;
     std::unordered_map<std::string, bool> global_is_str_;
+    std::unordered_map<std::string, bool> global_is_arr_;
     uint64_t heap_cursor_addr_ = 0;
     uint64_t heap_start_ = 0;
     std::vector<std::pair<int, int>> patches_;
@@ -227,7 +238,7 @@ private:
 
     void grow_data() {
         const uint64_t used = data_cursor_ - data_base_;
-        if (used > 4000) throw Unsupported("data area overflow (globals + string pool)");
+        if (used > 0x200) throw Unsupported("data area overflow (globals + string pool)");
         if (data_image_.size() < used) data_image_.resize(static_cast<size_t>(used), 0);
     }
 
@@ -362,6 +373,17 @@ private:
             gen_call(c, temp);
             return;
         }
+        if (auto* al = dynamic_cast<const ArrayLit*>(expr)) {
+            gen_array_lit(al, temp);
+            return;
+        }
+        if (auto* ix = dynamic_cast<const Index*>(expr)) {
+            gen_index_read(ix, temp);
+            return;
+        }
+        if (auto* c = dynamic_cast<const Call*>(expr)) {
+            // len(array) reads the length word at [ptr]
+        }
         if (auto* b = dynamic_cast<const Binary*>(expr)) {
             gen_binary(b, temp);
             return;
@@ -450,6 +472,12 @@ private:
     }
 
     void gen_call(const Call* c, int temp) {
+        // len(array) -> load the length word
+        if (c->callee == "len" && c->args.size() == 1 && expr_is_arr(c->args[0].get())) {
+            gen_expr(c->args[0].get(), temp);
+            e_.b(0x48); e_.b(0x8B); e_.b(0x00);            // mov rax, [rax]
+            return;
+        }
         auto it = fn_labels_.find(c->callee);
         if (it == fn_labels_.end()) {
             throw Unsupported("call to unknown function '" + c->callee + "' in the native backend");
@@ -544,6 +572,20 @@ private:
         e_.b(0x9D);                                      // popfq
     }
 
+    bool expr_is_arr(const Expr* e) {
+        if (dynamic_cast<const ArrayLit*>(e)) return true;
+        if (auto* v = dynamic_cast<const VarRef*>(e)) {
+            if (cur_) {
+                auto it = cur_->arr_vars.find(v->name);
+                if (it != cur_->arr_vars.end()) return it->second;
+            }
+            auto g = global_is_arr_.find(v->name);
+            if (g != global_is_arr_.end()) return g->second;
+            return false;
+        }
+        return false;
+    }
+
     bool expr_is_str(const Expr* e) {
         if (dynamic_cast<const StrLit*>(e)) return true;
         if (auto* v = dynamic_cast<const VarRef*>(e)) {
@@ -587,6 +629,61 @@ private:
             if (b->op == BinOp::Add) { gen_concat(b, temp); return; }
         }
         throw Unsupported("unsupported string expression in the native backend");
+    }
+
+    // Array layout on the bump heap: [len:8][elem0:8][elem1:8]...
+    void gen_array_lit(const ArrayLit* al, int temp) {
+        const uint64_t n = static_cast<uint64_t>(al->elements.size());
+        e_.mov_imm64(11, heap_cursor_addr_);
+        e_.b(0x49); e_.b(0x8B); e_.b(0x03);            // mov rax, [r11]  (ptr)
+        store_rax_at(slot_offset(temp));               // keep ptr
+        e_.mov_imm64(10, (n + 1) * 8);                 // mov r10, bytes
+        e_.b(0x4C); e_.b(0x01); e_.b(0xD0);            // add rax, r10
+        e_.b(0x49); e_.b(0x89); e_.b(0x03);            // mov [r11], rax  (bump)
+        e_.mov_imm64(11, heap_cursor_addr_);
+        e_.b(0x49); e_.b(0x8B); e_.b(0x03);            // reload ptr (bump moved rax)
+        // write length
+        load_rax_at(slot_offset(temp));
+        e_.b(0x48); e_.b(0xC7); e_.b(0x00); e_.b32(static_cast<uint32_t>(n));  // mov qword [rax], n
+        // write elements
+        for (size_t i = 0; i < al->elements.size(); ++i) {
+            gen_expr(al->elements[i].get(), temp + 1);
+            load_reg_at(11, slot_offset(temp));        // r11 = ptr
+            e_.b(0x49); e_.b(0x89); e_.b(0x83);
+            e_.b32(static_cast<uint32_t>(8 + i * 8));  // mov [r11+disp], rax
+        }
+        load_rax_at(slot_offset(temp));
+    }
+
+    void gen_index_read(const Index* ix, int temp) {
+        gen_expr(ix->base.get(), temp);
+        store_rax_at(slot_offset(temp));               // ptr
+        gen_expr(ix->index.get(), temp + 1);
+        e_.b(0x48); e_.b(0x89); e_.b(0xC1);            // mov rcx, rax  (index)
+        load_reg_at(11, slot_offset(temp));            // r11 = ptr
+        // bounds check: 0 <= rcx < [r11]
+        const int l_bad = new_label();
+        e_.b(0x48); e_.b(0x83); e_.b(0xF9); e_.b(0x00);          // cmp rcx, 0
+        jump_to(e_.jcc(0x8C), l_bad);                             // jl bad
+        e_.b(0x49); e_.b(0x3B); e_.b(0x0B);                      // cmp rcx, [r11]  (REX.B!)
+        jump_to(e_.jcc(0x8D), l_bad);                             // jge bad
+        e_.b(0x49); e_.b(0x8B); e_.b(0x44); e_.b(0xCB); e_.b(0x08); // mov rax,[r11+rcx*8+8]
+        const int l_ok = new_label();
+        jump_to(e_.jmp(), l_ok);
+        place(l_bad);
+        emit_out_of_range();
+        place(l_ok);
+    }
+
+    // Array index out of range: exit with code 2, matching `breeze eval`.
+    void emit_out_of_range() {
+        if (!exit_slot_) {
+            e_.b(0x31); e_.b(0xC0);                        // xor eax, eax
+            return;
+        }
+        e_.b(0x48); e_.b(0xC7); e_.b(0xC1); e_.b32(2);     // mov rcx, 2
+        e_.b(0x48); e_.b(0xA1); e_.b64(exit_slot_);        // mov rax, [exit_slot]
+        e_.b(0xFF); e_.b(0xD0);                            // call rax
     }
 
     void gen_concat(const Binary* b, int temp) {
@@ -690,6 +787,21 @@ private:
     // ---- statements ----
     void gen_stmt(const Stmt* s) {
         if (auto* let = dynamic_cast<const LetStmt*>(s)) {
+            if (expr_is_arr(let->init.get())) {
+                gen_expr(let->init.get(), kTempBase);
+                if (cur_->global_context) {
+                    const uint64_t cell = alloc_global();
+                    e_.mov_imm64(11, cell);
+                    e_.b(0x49); e_.b(0x89); e_.b(0x03);
+                    globals_[let->name] = cell;
+                    global_is_arr_[let->name] = true;
+                } else {
+                    const int slot = declare_local(let->name);
+                    cur_->arr_vars[let->name] = true;
+                    store_rax_at(slot_offset(slot));
+                }
+                return;
+            }
             if (expr_is_str(let->init.get())) {
                 gen_str_expr(let->init.get(), kTempBase);
                 if (cur_->global_context) {
@@ -814,10 +926,12 @@ bool cmd_jit(const std::string& path) {
     // Two 8-byte cells: console handle and WriteFile entry point.
     uint64_t* stdout_cell = reinterpret_cast<uint64_t*>(data_base);
     uint64_t* writefile_cell = reinterpret_cast<uint64_t*>(data_base + 8);
+    uint64_t* exit_cell = reinterpret_cast<uint64_t*>(data_base + 16);
     *stdout_cell = reinterpret_cast<uint64_t>(h_stdout);
     *writefile_cell = reinterpret_cast<uint64_t>(p_writefile);
+    *exit_cell = reinterpret_cast<uint64_t>(GetProcAddress(k32, "ExitProcess"));
 
-    CodeGen gen(data_base, data_base, data_base + 8);
+    CodeGen gen(data_base, data_base, data_base + 8, false, 0, data_base + 16);
     CodeBlob blob;
     try {
         blob = gen.compile(program);
@@ -835,7 +949,7 @@ bool cmd_jit(const std::string& path) {
 
     std::copy(blob.code.begin(), blob.code.end(), mem);
     if (!blob.data.empty()) {
-        std::copy(blob.data.begin(), blob.data.end(), mem + (kBlock / 2) + 16);
+        std::copy(blob.data.begin(), blob.data.end(), mem + (kBlock / 2) + 24);
     }
 
     // JIT_DUMP=1 dumps the generated machine code for objdump inspection.
@@ -867,11 +981,13 @@ bool cmd_build(const std::string& path) {
 
     const uint64_t rdata_va = kPeImageBase + kPeRdataRva;
     const uint64_t stdout_slot = rdata_va;                 // .rdata + 0x000
-    const uint64_t iat_va = rdata_va + 0x440;              // see pe_image.cpp layout
+    const uint64_t iat_va = rdata_va + 0x448;              // see pe_image.cpp layout
     const uint64_t getstd_slot = iat_va + 0;               // IAT[0] = GetStdHandle
     const uint64_t writefile_slot = iat_va + 8;            // IAT[1] = WriteFile
+    const uint64_t exit_slot = iat_va + 16;                // IAT[2] = ExitProcess
 
-    CodeGen gen(kPeImageBase + kPeRdataRva, stdout_slot, writefile_slot, true, getstd_slot);
+    CodeGen gen(kPeImageBase + kPeRdataRva, stdout_slot, writefile_slot, true, getstd_slot,
+                exit_slot);
     CodeBlob blob;
     try {
         blob = gen.compile(program);

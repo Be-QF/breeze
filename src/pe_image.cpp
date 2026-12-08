@@ -24,12 +24,13 @@ constexpr uint32_t kHeadersSize = 0x200;
 //   0x468  hint/name WriteFile
 //   0x474  "kernel32.dll"
 constexpr uint32_t kRdataImportDesc = 0x400;
-constexpr uint32_t kRdataIlt = 0x428;
-constexpr uint32_t kRdataIat = 0x440;
-constexpr uint32_t kRdataHintGetstd = 0x458;
-constexpr uint32_t kRdataHintWritefile = 0x468;
-constexpr uint32_t kRdataDllName = 0x474;
-constexpr uint32_t kRdataSize = 0x2000;  // data + imports + 4 KiB concat heap
+constexpr uint32_t kRdataIlt = 0x428;        // 3 thunks + terminator = 32
+constexpr uint32_t kRdataIat = 0x448;        // 3 thunks + terminator = 32
+constexpr uint32_t kRdataHintGetstd = 0x468;
+constexpr uint32_t kRdataHintWritefile = 0x478;
+constexpr uint32_t kRdataHintExit = 0x488;
+constexpr uint32_t kRdataDllName = 0x498;
+constexpr uint32_t kRdataSize = 0x2000;  // data + imports + concat/array heap
 
 inline uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
 
@@ -155,8 +156,8 @@ bool build_pe_image(const std::vector<uint8_t>& code,
     const size_t rd = rdata_raw_off;
 
     // Program data (globals + string pool) starts after the 16-byte slot area.
-    if (data.size() + 0x10 > kRdataImportDesc) return false;  // would collide with imports
-    if (!data.empty()) put_bytes(img, rd + 0x10, data.data(), data.size());
+    if (data.size() + 0x18 > kRdataImportDesc) return false;  // would collide with imports
+    if (!data.empty()) put_bytes(img, rd + 0x18, data.data(), data.size());
     const uint64_t base = kPeImageBase;
     const uint64_t rdata_va = base + kPeRdataRva;
 
@@ -173,13 +174,17 @@ bool build_pe_image(const std::vector<uint8_t>& code,
     const uint32_t hint_getstd = static_cast<uint32_t>(kPeRdataRva + kRdataHintGetstd);
     const uint32_t hint_writefile = static_cast<uint32_t>(kPeRdataRva + kRdataHintWritefile);
 
+    const uint32_t hint_exit = static_cast<uint32_t>(kPeRdataRva + kRdataHintExit);
+
     put64(img, rd + kRdataIlt + 0, hint_getstd);
     put64(img, rd + kRdataIlt + 8, hint_writefile);
-    put64(img, rd + kRdataIlt + 16, 0);
+    put64(img, rd + kRdataIlt + 16, hint_exit);
+    put64(img, rd + kRdataIlt + 24, 0);
 
     put64(img, rd + kRdataIat + 0, hint_getstd);
     put64(img, rd + kRdataIat + 8, hint_writefile);
-    put64(img, rd + kRdataIat + 16, 0);
+    put64(img, rd + kRdataIat + 16, hint_exit);
+    put64(img, rd + kRdataIat + 24, 0);
 
     // hint/name entries: WORD hint + ASCII name + NUL
     {
@@ -195,6 +200,12 @@ bool build_pe_image(const std::vector<uint8_t>& code,
         std::memcpy(img.data() + p + 2, n, std::strlen(n) + 1);
     }
     {
+        size_t p = rd + kRdataHintExit;
+        put16(img, p, 0);
+        const char* n = "ExitProcess";
+        std::memcpy(img.data() + p + 2, n, std::strlen(n) + 1);
+    }
+    {
         size_t p = rd + kRdataDllName;
         const char* n = "kernel32.dll";
         std::memcpy(img.data() + p, n, std::strlen(n) + 1);
@@ -207,6 +218,7 @@ bool build_pe_image(const std::vector<uint8_t>& code,
     out.stdout_slot_va = rdata_va;                                    // .rdata + 0x000
     out.getstd_iat_va = rdata_va + kRdataIat;                         // IAT[0]
     out.writefile_iat_va = rdata_va + kRdataIat + 8;                  // IAT[1]
+    out.exit_iat_va = rdata_va + kRdataIat + 16;                      // IAT[2]
     return true;
 }
 

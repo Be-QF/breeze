@@ -26,6 +26,7 @@ struct PeImage {
     uint64_t stdout_slot_va = 0;    // 8-byte cell the startup stub writes the handle into
     uint64_t getstd_iat_va = 0;     // IAT entry for GetStdHandle
     uint64_t writefile_iat_va = 0;  // IAT entry for WriteFile
+    uint64_t exit_iat_va = 0;       // IAT entry for ExitProcess
 };
 
 constexpr uint64_t kPeImageBase = 0x140000000ull;
