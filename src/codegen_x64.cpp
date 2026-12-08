@@ -540,6 +540,57 @@ private:
             place(l_done);
             return;
         }
+        // upper(s) / lower(s): copy into the heap, shifting ASCII case in place
+        if ((c->callee == "upper" || c->callee == "lower") && c->args.size() == 1) {
+            gen_str_expr(c->args[0].get(), temp);            // rax = src ptr, rdx = len
+            e_.b(0x49); e_.b(0x89); e_.b(0xC0);              // mov r8, rax    (src)
+            e_.b(0x49); e_.b(0x89); e_.b(0xD1);              // mov r9, rdx    (len)
+
+            e_.mov_imm64(11, heap_cursor_addr_);
+            e_.b(0x4D); e_.b(0x8B); e_.b(0x13);              // mov r10, [r11]  (dst)
+            e_.b(0x4D); e_.b(0x01); e_.b(0xCA);              // add r10, r9
+            e_.b(0x4D); e_.b(0x89); e_.b(0x13);              // mov [r11], r10
+            e_.b(0x4D); e_.b(0x29); e_.b(0xCA);              // sub r10, r9     (dst back)
+
+            e_.b(0x31); e_.b(0xC9);                          // xor ecx, ecx   (i)
+
+            const size_t loop = e_.pos();
+            e_.b(0x4C); e_.b(0x39); e_.b(0xC9);              // cmp rcx, r9
+            const int l_done = new_label();
+            jump_to(e_.jcc(0x8D), l_done);                    // jge done
+
+            e_.b(0x41); e_.b(0x0F); e_.b(0xB6); e_.b(0x04); e_.b(0x08);  // movzx eax,[r8+rcx]
+            if (c->callee == "upper") {
+                e_.b(0x3C); e_.b(0x61);                      // cmp al, 'a'
+                const int l_skip = new_label();
+                jump_to(e_.jcc(0x82), l_skip);                // jb skip
+                e_.b(0x3C); e_.b(0x7A);                      // cmp al, 'z'
+                jump_to(e_.jcc(0x87), l_skip);                // ja skip
+                e_.b(0x2C); e_.b(0x20);                      // sub al, 32
+                place(l_skip);
+            } else {
+                e_.b(0x3C); e_.b(0x41);                      // cmp al, 'A'
+                const int l_skip = new_label();
+                jump_to(e_.jcc(0x82), l_skip);                // jb skip
+                e_.b(0x3C); e_.b(0x5A);                      // cmp al, 'Z'
+                jump_to(e_.jcc(0x87), l_skip);                // ja skip
+                e_.b(0x04); e_.b(0x20);                      // add al, 32
+                place(l_skip);
+            }
+            e_.b(0x41); e_.b(0x88); e_.b(0x04); e_.b(0x0A);  // mov [r10+rcx], al
+            e_.b(0x48); e_.b(0xFF); e_.b(0xC1);              // inc rcx
+            {
+                // E9 rel32 is 5 bytes: base is pos + 5, not pos + 2
+                int rel = static_cast<int>(loop) - static_cast<int>(e_.pos() + 5);
+                e_.b(0xE9); e_.b32(static_cast<uint32_t>(rel));
+            }
+            place(l_done);
+
+            e_.b(0x4C); e_.b(0x89); e_.b(0xD0);              // mov rax, r10   (ptr)
+            e_.b(0x4C); e_.b(0x89); e_.b(0xCA);              // mov rdx, r9    (len)
+            return;
+        }
+
         // str(n) -> itoa into the heap, returns (rax = ptr, rdx = len)
         if (c->callee == "str" && c->args.size() == 1) {
             gen_expr(c->args[0].get(), temp);                 // rax = value
@@ -775,7 +826,8 @@ private:
             return false;
         }
         if (auto* c = dynamic_cast<const Call*>(e)) {
-            return c->callee == "str" && c->args.size() == 1;
+            if (c->args.size() != 1) return false;
+            return c->callee == "str" || c->callee == "upper" || c->callee == "lower";
         }
         return false;
     }
@@ -805,7 +857,11 @@ private:
             if (b->op == BinOp::Add) { gen_concat(b, temp); return; }
         }
         if (auto* c = dynamic_cast<const Call*>(e)) {
-            if (c->callee == "str" && c->args.size() == 1) { gen_call(c, temp); return; }
+            if (c->args.size() == 1 &&
+                (c->callee == "str" || c->callee == "upper" || c->callee == "lower")) {
+                gen_call(c, temp);
+                return;
+            }
         }
         throw Unsupported("unsupported string expression in the native backend");
     }

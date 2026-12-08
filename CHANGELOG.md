@@ -3,6 +3,25 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.8] — 2026-12-08
+
+`upper` / `lower` compile natively.
+
+### Added
+
+- byte-wise case conversion in the native backend: the source string is copied into
+  the heap and ASCII letters are shifted in place
+- `examples/lang/strcase.bz` golden, including `"say " + upper(word)`
+
+### Fixed
+
+- `jmp rel32` back-edge offset was computed with the rel8 formula (pos+2 instead of
+  pos+5), so the copy loop jumped three bytes short and produced garbage
+
+### Tests
+
+lang 19, jit 13, build 13, flame 28, bootstrap PASS
+
 ## [0.7.7] — 2026-12-08
 
 `str(n)` compiles natively, so strings can carry numbers.

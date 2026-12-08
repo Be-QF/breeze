@@ -1,0 +1,9 @@
+// strcase.bz —— upper / lower 与拼接
+fn main() {
+    print(upper("breeze"));        // BREEZE
+    print(lower("BREEZE"));        // breeze
+    print(upper("MiXeD 123"));     // MIXED 123
+    let word = "hello";
+    print(upper(word));            // HELLO
+    print("say " + upper(word));   // say HELLO
+}
