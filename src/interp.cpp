@@ -341,6 +341,36 @@ private:
             out = Value::integer(x);
             return true;
         }
+        if (name == "to_int") {
+            need(1);
+            need_str(0);
+            const std::string& s = args[0].str;
+            try {
+                size_t pos = 0;
+                const long long v = std::stoll(s, &pos);
+                out = Value::integer(v);
+            } catch (...) {
+                raise("to_int: cannot parse '" + s + "'", at->line, at->col);
+            }
+            return true;
+        }
+        if (name == "abs") {
+            need(1);
+            const long long v = args[0].num;
+            out = Value::integer(v < 0 ? -v : v);
+            return true;
+        }
+        if (name == "write_file") {
+            need(2);
+            need_str(0);
+            need_str(1);
+            std::ofstream f(args[0].str, std::ios::binary);
+            if (!f) raise("cannot write file '" + args[0].str + "'", at->line, at->col);
+            f.write(args[1].str.data(), static_cast<std::streamsize>(args[1].str.size()));
+            if (!f) raise("write failed for '" + args[0].str + "'", at->line, at->col);
+            out = Value::integer(static_cast<long long>(args[1].str.size()));
+            return true;
+        }
         if (name == "read_file") {
             need(1);
             need_str(0);

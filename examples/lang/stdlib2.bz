@@ -1,0 +1,11 @@
+// stdlib2.bz —— 转换、绝对值与文件写入
+fn main() {
+    print(to_int("123"));     // 123
+    print(to_int("-45"));     // -45
+    print(abs(-7));           // 7
+    print(abs(9));            // 9
+
+    let n = write_file("build/stdlib_probe.txt", "hello, file");
+    print(n);                              // 11
+    print(read_file("build/stdlib_probe.txt"));  // hello, file
+}

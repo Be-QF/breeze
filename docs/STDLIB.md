@@ -17,6 +17,7 @@
 | `lower` | `lower(s) -> str` | 小写 | ✅ | ❌ |
 | `substr` | `substr(s, start, len) -> str` | 子串，越界自动截断 | ✅ | ❌ |
 | `find` | `find(s, sub) -> i64` | 首次出现位置，找不到返回 `-1` | ✅ | ❌ |
+| `to_int` | `to_int(s) -> i64` | 十进制解析，非法输入报错 | ✅ | ❌ |
 | 索引 | `s[i] -> i64` | 第 i 个字节的码值，越界报错 | ✅ | ✅ |
 | 拼接 | `a + b` | 两侧任一为字符串即为拼接 | ✅ | ✅ |
 
@@ -31,6 +32,7 @@
 | `min` | `min(a, b) -> i64` | 较小值 | ✅ | ✅ |
 | `max` | `max(a, b) -> i64` | 较大值 | ✅ | ✅ |
 | `clamp` | `clamp(x, lo, hi) -> i64` | 限制区间 | ✅ | ✅ |
+| `abs` | `abs(n) -> i64` | 绝对值 | ✅ | ❌ |
 
 原生后端把这三个编译成 `cmp` + `cmov`，没有分支跳转。
 
@@ -58,6 +60,7 @@
 | 函数 | 签名 | 说明 | eval | native |
 |---|---|---|---|---|
 | `read_file` | `read_file(path) -> str` | 读取整个文件为字符串 | ✅ | ❌ |
+| `write_file` | `write_file(path, s) -> i64` | 写文件，返回字节数 | ✅ | ❌ |
 
 ---
 
@@ -95,7 +98,7 @@ FFI     extern fn ... from "lib"
 
 ## 尚未提供（明确记录）
 
-- 字符串 ↔ 数字转换（`to_int` / `to_str` 的完整版）：只有 `str`
+- `to_float` / 浮点类型（当前只有 i64）
 - 数组的 `pop` / `insert` / `slice`
 - 动态容量增长（`push` 超过容量 8 会 `ExitProcess(2)`）
 - 文件写入（`write_file`）、目录操作

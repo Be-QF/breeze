@@ -3,6 +3,21 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.4] — 2026-12-08
+
+Standard library: number parsing, absolute value, file writing.
+
+### Added
+
+- `to_int(s)` parses a decimal string (raises on garbage)
+- `abs(n)` integer absolute value
+- `write_file(path, content)` writes bytes, returns the byte count
+- `examples/lang/stdlib2.bz` as a golden
+
+### Tests
+
+lang 17, jit 11, build 11, flame 28, bootstrap PASS
+
 ## [0.7.3] — 2026-12-08
 
 `breeze jit` now supports foreign calls too.
