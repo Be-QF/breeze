@@ -20,7 +20,7 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 | **自举 stage-1**：Breeze 写的编译器处理 Breeze 源码 | ✅ **已跑通** |
 | **原生 x86-64 后端** `breeze jit`（函数/递归/控制流/字符串/拼接） | ✅ 可用（部分） |
 | **原生 EXE 直出**（自写 PE 写出器，`breeze build`，不经过 gcc/链接器） | ✅ 可用（部分） |
-| FFI（`extern fn ... from "dll"`，整数参数） | ⚠️ 解释器可用（原生后端 v0.7 后续） |
+| FFI（`extern fn ... from "dll"`，整数参数） | ✅ 解释器与原生 exe 均可用 |
 | 嵌入 / 模块 / 包管理 | ⛔ v0.7+ |
 | 标准库 | ⛔ v0.8 |
 
@@ -68,7 +68,7 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 .\tests\test_lang.ps1       # 源码语言 golden（15 PASS）
 .\tests\test_bootstrap.ps1  # 自举 stage-1 golden（PASS）
 .\tests\test_jit.ps1        # jit 输出必须等于 eval（9 PASS / 6 SKIP）
-.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（9 PASS / 6 SKIP）
+.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（10 PASS / 5 SKIP）
 .\tools\bench.ps1           # 启动 / 前端解析 / 原生码 vs gcc -O2
 ```
 

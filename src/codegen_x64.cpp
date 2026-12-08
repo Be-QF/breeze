@@ -103,10 +103,12 @@ public:
     // from the host; EXE mode points them at the loader-filled IAT and a startup
     // stub that calls GetStdHandle.
     CodeGen(uint64_t data_base, uint64_t stdout_slot, uint64_t writefile_slot,
-            bool exe_mode = false, uint64_t getstd_slot = 0, uint64_t exit_slot = 0)
+            bool exe_mode = false, uint64_t getstd_slot = 0, uint64_t exit_slot = 0,
+            std::unordered_map<std::string, uint64_t> extern_iat = {})
         : data_base_(data_base + 24), data_cursor_(data_base + 24),
           stdout_slot_(stdout_slot), writefile_slot_(writefile_slot),
-          exe_mode_(exe_mode), getstd_slot_(getstd_slot), exit_slot_(exit_slot) {}
+          exe_mode_(exe_mode), getstd_slot_(getstd_slot), exit_slot_(exit_slot),
+          extern_iat_(std::move(extern_iat)) {}
 
     CodeBlob compile(const Program& program) {
         newline_addr_ = alloc_string("\r\n");   // stable CRLF literal for print(str)
@@ -197,6 +199,7 @@ private:
     bool exe_mode_ = false;
     uint64_t getstd_slot_ = 0;
     uint64_t exit_slot_ = 0;
+    std::unordered_map<std::string, uint64_t> extern_iat_;   // foreign name -> IAT cell
     std::unordered_map<std::string, int> fn_labels_;
     std::unordered_map<std::string, uint64_t> globals_;
     std::unordered_map<int, size_t> label_pos_;
@@ -537,11 +540,32 @@ private:
             place(l_done);
             return;
         }
+        // foreign function: go through the IAT cell
+        auto ex = extern_iat_.find(c->callee);
+        if (ex != extern_iat_.end()) {
+            if (c->args.size() > 4) {
+                throw Unsupported("foreign call '" + c->callee +
+                                  "' passes more than 4 arguments");
+            }
+            for (size_t i = 0; i < c->args.size(); ++i) {
+                gen_expr(c->args[i].get(), temp + static_cast<int>(i));
+                store_rax_at(slot_offset(temp + static_cast<int>(i)));
+            }
+            static const uint8_t kArgEnc2[4] = {1, 2, 8, 9};
+            for (size_t i = 0; i < c->args.size(); ++i) {
+                load_reg_at(kArgEnc2[i], slot_offset(temp + static_cast<int>(i)));
+            }
+            e_.mov_imm64(11, ex->second);
+            e_.b(0x49); e_.b(0x8B); e_.b(0x03);   // mov rax, [r11]
+            e_.b(0xFF); e_.b(0xD0);               // call rax
+            return;
+        }
+
         auto it = fn_labels_.find(c->callee);
         if (it == fn_labels_.end()) {
             throw Unsupported("call to unknown function '" + c->callee +
-                              "' in the native backend (foreign calls run under 'breeze eval' "
-                              "only; native FFI lands in v0.7)");
+                              "' in the native backend (foreign calls need an extern "
+                              "declaration; 'breeze eval' supports the interpreter path)");
         }
         if (c->args.size() > 4) {
             throw Unsupported("call to '" + c->callee + "' passes " + std::to_string(c->args.size()) +
@@ -1065,15 +1089,30 @@ bool cmd_build(const std::string& path) {
     Program program;
     if (!load_program_file(path, program)) return false;
 
-    const uint64_t rdata_va = kPeImageBase + kPeRdataRva;
-    const uint64_t stdout_slot = rdata_va;                 // .rdata + 0x000
-    const uint64_t iat_va = rdata_va + 0x448;              // see pe_image.cpp layout
-    const uint64_t getstd_slot = iat_va + 0;               // IAT[0] = GetStdHandle
-    const uint64_t writefile_slot = iat_va + 8;            // IAT[1] = WriteFile
-    const uint64_t exit_slot = iat_va + 16;                // IAT[2] = ExitProcess
+    // Runtime imports first, then one group per user-declared library.
+    std::vector<PeImportLib> libs;
+    libs.push_back({"kernel32.dll", {"GetStdHandle", "WriteFile", "ExitProcess"}});
+    {
+        std::unordered_map<std::string, size_t> index_of;
+        for (const auto& ex : program.externs) {
+            auto it = index_of.find(ex->lib);
+            if (it == index_of.end()) {
+                index_of[ex->lib] = libs.size();
+                libs.push_back({ex->lib, {}});
+                it = index_of.find(ex->lib);
+            }
+            libs[it->second].functions.push_back(ex->name);
+        }
+    }
+    const PeImportPlan plan = plan_pe_imports(libs);
+
+    const uint64_t stdout_slot = kPeImageBase + kPeRdataRva;   // .rdata + 0x000
+    const uint64_t getstd_slot = plan.iat_va.at("GetStdHandle");
+    const uint64_t writefile_slot = plan.iat_va.at("WriteFile");
+    const uint64_t exit_slot = plan.iat_va.at("ExitProcess");
 
     CodeGen gen(kPeImageBase + kPeRdataRva, stdout_slot, writefile_slot, true, getstd_slot,
-                exit_slot);
+                exit_slot, plan.iat_va);
     CodeBlob blob;
     try {
         blob = gen.compile(program);
@@ -1087,7 +1126,7 @@ bool cmd_build(const std::string& path) {
     }
 
     PeImage img;
-    if (!build_pe_image(blob.code, blob.data, img)) {
+    if (!build_pe_image(blob.code, blob.data, plan, img)) {
         std::cerr << "breeze: build: code too large for a single .text page\n";
         return false;
     }

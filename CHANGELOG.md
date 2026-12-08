@@ -3,6 +3,29 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.1] — 2026-12-08
+
+Native FFI: `extern fn` declarations now compile into standalone executables.
+
+### Added
+
+- dynamic PE import table: one descriptor per declared library, ILT/IAT/hint-name
+  entries generated at compile time, three runtime imports (GetStdHandle, WriteFile,
+  ExitProcess) always present
+- native call path: arguments go to RCX/RDX/R8/R9, the callee address is loaded from
+  its IAT cell, result comes back in RAX
+- `examples/lang/ffi.bz` now compiles to `ffi.exe` and prints 42 / 7 / 5
+
+### Fixed
+
+- `.rdata` import offsets were treated as absolute RVAs and mapped past the image
+  start (negative file offset, crash during `build`)
+
+### Limitations
+
+- integers only (no pointer/string arguments across the boundary yet)
+- `breeze jit` still rejects foreign calls (needs a host-side symbol resolver)
+
 ## [0.7.0] — 2026-12-08
 
 FFI begins: the interpreter can call C functions from any dynamic library.
@@ -78,7 +101,7 @@ emits standalone Windows executables without any external assembler or linker.
 |---|---|
 | `tests/test_lang.ps1` | 15 PASS / 0 FAIL |
 | `tests/test_jit.ps1` | 9 PASS / 6 SKIP / 0 FAIL |
-| `tests/test_build.ps1` | 9 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_build.ps1` | 10 PASS / 5 SKIP / 0 FAIL |
 | `tests/test_flame.ps1` | 28 PASS / 7 SKIP / 0 FAIL |
 | `tests/test_bootstrap.ps1` | PASS (stage-1) |
 
