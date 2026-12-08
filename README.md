@@ -66,6 +66,8 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 .\breeze\breeze.exe flame .\examples\flame_print.bz
 
 # 测试与基准
+.\tests\run_all.ps1         # 一次跑完下面五套
+
 .\tests\test_flame.ps1      # run / flame 双模式逐字节对比（28 PASS）
 .\tests\test_lang.ps1       # 源码语言 golden（15 PASS）
 .\tests\test_bootstrap.ps1  # 自举 stage-1 golden（PASS）

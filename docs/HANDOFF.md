@@ -11,7 +11,7 @@
 ```powershell
 .\build.ps1
 .\breeze\breeze.exe --version      # breeze 0.7.12
-.\tests\test_lang.ps1              # 23 PASS
+.\tests\run_all.ps1                # 一次跑完五套，最后打印 ALL GREEN
 ```
 
 | 套件 | 结果 |
