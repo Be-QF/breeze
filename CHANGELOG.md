@@ -34,10 +34,14 @@ emits standalone Windows executables without any external assembler or linker.
 
 ### Native arrays (added)
 
-- array literals `[1, 2, 3]`, index reads with bounds checks, and `len(array)`
-  are compiled to native code; the layout is `[len][elem0][elem1]...` on a bump heap
-- out-of-range access calls `ExitProcess(2)`, matching the interpreter's exit code
-- index writes and `push` are still interpreter-only
+- array literals `[1, 2, 3]`, index reads and writes (bounds-checked), `len(array)`,
+  and `push(array, value)` are compiled to native code
+- layout is `[len][cap][elem0][elem1]...` on a bump heap; capacity is 8 for small
+  literals, so `push` never reallocates in this version
+- out-of-range access and `push` past capacity call `ExitProcess(2)`, matching the
+  interpreter's exit code
+- arrays passed as function parameters are **not** typed by the native backend yet,
+  so `len(param)` still needs `breeze eval`
 
 ### Known limitations (documented, not hidden)
 
@@ -52,9 +56,9 @@ emits standalone Windows executables without any external assembler or linker.
 
 | Suite | Result |
 |---|---|
-| `tests/test_lang.ps1` | 13 PASS / 0 FAIL |
-| `tests/test_jit.ps1` | 7 PASS / 6 SKIP / 0 FAIL |
-| `tests/test_build.ps1` | 7 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_lang.ps1` | 14 PASS / 0 FAIL |
+| `tests/test_jit.ps1` | 8 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_build.ps1` | 8 PASS / 6 SKIP / 0 FAIL |
 | `tests/test_flame.ps1` | 28 PASS / 7 SKIP / 0 FAIL |
 | `tests/test_bootstrap.ps1` | PASS (stage-1) |
 

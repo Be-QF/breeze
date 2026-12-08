@@ -381,6 +381,10 @@ private:
             gen_index_read(ix, temp);
             return;
         }
+        if (auto* ia = dynamic_cast<const IndexAssign*>(expr)) {
+            gen_index_assign(ia, temp);
+            return;
+        }
         if (auto* c = dynamic_cast<const Call*>(expr)) {
             // len(array) reads the length word at [ptr]
         }
@@ -476,6 +480,30 @@ private:
         if (c->callee == "len" && c->args.size() == 1 && expr_is_arr(c->args[0].get())) {
             gen_expr(c->args[0].get(), temp);
             e_.b(0x48); e_.b(0x8B); e_.b(0x00);            // mov rax, [rax]
+            return;
+        }
+        // push(array, value) -> append if capacity allows, return new length
+        if (c->callee == "push" && c->args.size() == 2 && expr_is_arr(c->args[0].get())) {
+            gen_expr(c->args[0].get(), temp);
+            store_rax_at(slot_offset(temp));
+            gen_expr(c->args[1].get(), temp + 1);
+            store_rax_at(slot_offset(temp + 1));
+            load_reg_at(11, slot_offset(temp));
+            e_.b(0x49); e_.b(0x8B); e_.b(0x0B);                    // mov rcx, [r11]  len
+            e_.b(0x49); e_.b(0x8B); e_.b(0x53); e_.b(0x08);        // mov rdx, [r11+8] cap
+            const int l_full = new_label();
+            const int l_done = new_label();
+            e_.b(0x48); e_.b(0x39); e_.b(0xD1);                    // cmp rcx, rdx
+            jump_to(e_.jcc(0x8D), l_full);                          // jge full
+            load_rax_at(slot_offset(temp + 1));                     // value
+            e_.b(0x49); e_.b(0x89); e_.b(0x44); e_.b(0xCB); e_.b(0x10); // mov [r11+rcx*8+16], rax
+            e_.b(0x48); e_.b(0xFF); e_.b(0xC1);                    // inc rcx
+            e_.b(0x49); e_.b(0x89); e_.b(0x0B);                    // mov [r11], rcx
+            e_.b(0x48); e_.b(0x89); e_.b(0xC8);                    // mov rax, rcx
+            jump_to(e_.jmp(), l_done);
+            place(l_full);
+            emit_out_of_range();
+            place(l_done);
             return;
         }
         auto it = fn_labels_.find(c->callee);
@@ -632,25 +660,25 @@ private:
     }
 
     // Array layout on the bump heap: [len:8][elem0:8][elem1:8]...
+    // Array layout on the bump heap: [len:8][cap:8][elem0:8][elem1:8]...
     void gen_array_lit(const ArrayLit* al, int temp) {
         const uint64_t n = static_cast<uint64_t>(al->elements.size());
+        const uint64_t cap = n < 8 ? 8 : n;
+        const uint64_t bytes = 16 + cap * 8;
         e_.mov_imm64(11, heap_cursor_addr_);
         e_.b(0x49); e_.b(0x8B); e_.b(0x03);            // mov rax, [r11]  (ptr)
         store_rax_at(slot_offset(temp));               // keep ptr
-        e_.mov_imm64(10, (n + 1) * 8);                 // mov r10, bytes
+        e_.mov_imm64(10, bytes);
         e_.b(0x4C); e_.b(0x01); e_.b(0xD0);            // add rax, r10
         e_.b(0x49); e_.b(0x89); e_.b(0x03);            // mov [r11], rax  (bump)
-        e_.mov_imm64(11, heap_cursor_addr_);
-        e_.b(0x49); e_.b(0x8B); e_.b(0x03);            // reload ptr (bump moved rax)
-        // write length
         load_rax_at(slot_offset(temp));
-        e_.b(0x48); e_.b(0xC7); e_.b(0x00); e_.b32(static_cast<uint32_t>(n));  // mov qword [rax], n
-        // write elements
+        e_.b(0x48); e_.b(0xC7); e_.b(0x00); e_.b32(static_cast<uint32_t>(n));      // [ptr] = len
+        e_.b(0x48); e_.b(0xC7); e_.b(0x40); e_.b(0x08); e_.b32(static_cast<uint32_t>(cap));  // [ptr+8] = cap
         for (size_t i = 0; i < al->elements.size(); ++i) {
             gen_expr(al->elements[i].get(), temp + 1);
-            load_reg_at(11, slot_offset(temp));        // r11 = ptr
+            load_reg_at(11, slot_offset(temp));
             e_.b(0x49); e_.b(0x89); e_.b(0x83);
-            e_.b32(static_cast<uint32_t>(8 + i * 8));  // mov [r11+disp], rax
+            e_.b32(static_cast<uint32_t>(16 + i * 8));  // mov [r11+disp], rax
         }
         load_rax_at(slot_offset(temp));
     }
@@ -667,7 +695,30 @@ private:
         jump_to(e_.jcc(0x8C), l_bad);                             // jl bad
         e_.b(0x49); e_.b(0x3B); e_.b(0x0B);                      // cmp rcx, [r11]  (REX.B!)
         jump_to(e_.jcc(0x8D), l_bad);                             // jge bad
-        e_.b(0x49); e_.b(0x8B); e_.b(0x44); e_.b(0xCB); e_.b(0x08); // mov rax,[r11+rcx*8+8]
+        e_.b(0x49); e_.b(0x8B); e_.b(0x44); e_.b(0xCB); e_.b(0x10); // mov rax,[r11+rcx*8+16]
+        const int l_ok = new_label();
+        jump_to(e_.jmp(), l_ok);
+        place(l_bad);
+        emit_out_of_range();
+        place(l_ok);
+    }
+
+    void gen_index_assign(const IndexAssign* ia, int temp) {
+        gen_expr(ia->base.get(), temp);
+        store_rax_at(slot_offset(temp));
+        gen_expr(ia->index.get(), temp + 1);
+        e_.b(0x48); e_.b(0x89); e_.b(0xC1);            // mov rcx, rax (index)
+        load_reg_at(11, slot_offset(temp));
+        const int l_bad = new_label();
+        e_.b(0x48); e_.b(0x83); e_.b(0xF9); e_.b(0x00);          // cmp rcx, 0
+        jump_to(e_.jcc(0x8C), l_bad);                             // jl bad
+        e_.b(0x49); e_.b(0x3B); e_.b(0x0B);                      // cmp rcx, [r11]
+        jump_to(e_.jcc(0x8D), l_bad);                             // jge bad
+        gen_expr(ia->value.get(), temp + 2);           // rax = value
+        e_.b(0x50);                                     // push rax
+        load_reg_at(11, slot_offset(temp));             // r11 = ptr
+        e_.b(0x58);                                     // pop rax
+        e_.b(0x49); e_.b(0x89); e_.b(0x44); e_.b(0xCB); e_.b(0x10);  // mov [r11+rcx*8+16], rax
         const int l_ok = new_label();
         jump_to(e_.jmp(), l_ok);
         place(l_bad);
