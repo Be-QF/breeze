@@ -3,6 +3,25 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.12] — 2026-12-08
+
+`to_int` compiles natively: the standard library is now level on both backends.
+
+### Added
+
+- `to_int(s)` in the native backend: optional leading sign, digit loop, stops at the
+  first non-digit (the interpreter raises instead; documented difference)
+- `examples/lang/strnum2.bz` golden, including `to_int -> str` round-trips
+
+### Status
+
+Every builtin listed in `docs/STDLIB.md` now runs on both backends except file I/O
+(`read_file` / `write_file`, interpreter only) and `push` beyond capacity 8.
+
+### Tests
+
+lang 23, jit 17, build 17, flame 28, bootstrap PASS
+
 ## [0.7.11] — 2026-12-08
 
 `ord` / `chr` compile natively.

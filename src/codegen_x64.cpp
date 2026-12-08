@@ -540,6 +540,50 @@ private:
             place(l_done);
             return;
         }
+        // to_int(s): digits (with an optional leading '-') -> integer
+        if (c->callee == "to_int" && c->args.size() == 1) {
+            gen_str_expr(c->args[0].get(), temp);            // rax = ptr, rdx = len
+            e_.b(0x49); e_.b(0x89); e_.b(0xC0);              // mov r8, rax    (p)
+            e_.b(0x49); e_.b(0x89); e_.b(0xD1);              // mov r9, rdx    (n)
+            e_.b(0x48); e_.b(0x31); e_.b(0xC0);              // xor rax, rax   (acc)
+            e_.b(0x45); e_.b(0x31); e_.b(0xD2);              // xor r10d, r10d (sign)
+
+            const int l_chk = new_label();
+            const int l_loop = new_label();
+            const int l_finish = new_label();
+            const int l_done = new_label();
+
+            e_.b(0x4D); e_.b(0x85); e_.b(0xC9);              // test r9, r9
+            jump_to(e_.jcc(0x84), l_done);                    // je done (empty)
+            e_.b(0x41); e_.b(0x0F); e_.b(0xB6); e_.b(0x08);  // movzx ecx, byte [r8]
+            e_.b(0x80); e_.b(0xF9); e_.b(0x2D);              // cmp cl, '-'
+            jump_to(e_.jcc(0x85), l_chk);                     // jne check_loop
+            e_.b(0x41); e_.b(0xBA); e_.b32(1);               // mov r10d, 1
+            e_.b(0x49); e_.b(0xFF); e_.b(0xC0);              // inc r8
+            e_.b(0x49); e_.b(0xFF); e_.b(0xC9);              // dec r9
+
+            place(l_chk);
+            place(l_loop);
+            e_.b(0x4D); e_.b(0x85); e_.b(0xC9);              // test r9, r9
+            jump_to(e_.jcc(0x84), l_finish);                  // je finish
+            e_.b(0x41); e_.b(0x0F); e_.b(0xB6); e_.b(0x08);  // movzx ecx, byte [r8]
+            e_.b(0x83); e_.b(0xE9); e_.b(0x30);              // sub ecx, '0'
+            e_.b(0x83); e_.b(0xF9); e_.b(0x09);              // cmp ecx, 9
+            jump_to(e_.jcc(0x87), l_finish);                  // ja finish (non-digit)
+            e_.b(0x48); e_.b(0x6B); e_.b(0xC0); e_.b(0x0A);  // imul rax, rax, 10
+            e_.b(0x48); e_.b(0x01); e_.b(0xC8);              // add rax, rcx
+            e_.b(0x49); e_.b(0xFF); e_.b(0xC0);              // inc r8
+            e_.b(0x49); e_.b(0xFF); e_.b(0xC9);              // dec r9
+            jump_to(e_.jmp(), l_loop);
+
+            place(l_finish);
+            e_.b(0x45); e_.b(0x85); e_.b(0xD2);              // test r10d, r10d
+            jump_to(e_.jcc(0x84), l_done);                    // je done
+            e_.b(0x48); e_.b(0xF7); e_.b(0xD8);              // neg rax
+            place(l_done);
+            return;
+        }
+
         // ord(s): first byte code, exits with 2 on an empty string (same as eval)
         if (c->callee == "ord" && c->args.size() == 1) {
             gen_str_expr(c->args[0].get(), temp);            // rax = ptr, rdx = len
