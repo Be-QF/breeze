@@ -540,6 +540,16 @@ private:
             place(l_done);
             return;
         }
+        // abs(x) -> cmp/neg/cmovl, no branches
+        if (c->callee == "abs" && c->args.size() == 1) {
+            gen_expr(c->args[0].get(), temp);
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // mov rcx, rax
+            e_.b(0x48); e_.b(0xF7); e_.b(0xD9);              // neg rcx
+            e_.b(0x48); e_.b(0x83); e_.b(0xF8); e_.b(0x00);  // cmp rax, 0
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4C); e_.b(0xC1); // cmovl rax, rcx
+            return;
+        }
+
         // min / max / clamp compile to cmp + cmov, no branches
         if ((c->callee == "min" || c->callee == "max") && c->args.size() == 2) {
             gen_expr(c->args[0].get(), temp);

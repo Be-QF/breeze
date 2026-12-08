@@ -1,5 +1,7 @@
-// math.bz —— 数学内建：min / max / clamp
+// math.bz —— 数学内建：abs / min / max / clamp
 fn main() {
+    print(abs(-7));          // 7
+    print(abs(7));           // 7
     print(min(3, 7));        // 3
     print(max(3, 7));        // 7
     print(min(-5, -2));      // -5

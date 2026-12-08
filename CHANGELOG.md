@@ -3,6 +3,21 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.5] — 2026-12-08
+
+`abs` reaches the native backend; release process documented.
+
+### Added
+
+- `abs(n)` compiles to `mov/neg/cmp/cmovl` (branch-free)
+- `docs/RELEASE.md`: pre-release checklist (build, five suites, semantic contract,
+  docs, benchmarks, version/tag, known gaps)
+- math.bz golden extended with `abs` cases
+
+### Tests
+
+lang 17, jit 11, build 11, flame 28, bootstrap PASS
+
 ## [0.7.4] — 2026-12-08
 
 Standard library: number parsing, absolute value, file writing.
