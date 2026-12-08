@@ -39,6 +39,8 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 .\breeze\breeze.exe --help
 
 # 跑源码语言
+.\breeze\breeze.exe               # 进入 REPL，直接敲 print(1 + 2);
+
 .\breeze\breeze.exe eval .\examples\lang\hello.bz
 .\breeze\breeze.exe eval .\examples\lang\fib.bz
 .\breeze\breeze.exe eval .\examples\lang\fizzbuzz.bz
@@ -136,7 +138,7 @@ $ breeze eval fib.bz
 
 | 命令 | 作用 | 退出码 |
 |---|---|---|
-| `breeze` | 进入 REPL | 0 |
+| `breeze` | 进入 REPL（源码语言；`:asm` 切汇编） | 0 |
 | `breeze eval <file.bz>` | 跑源码语言（参考解释器，语义真相） | 0 / 2 / 3 |
 | `breeze jit <file.bz>` | 源码 → x86-64 机器码并执行（函数/递归/控制流） | 0 / 3 |
 | `breeze build <file.bz>` | 源码 → **独立 .exe**（自写 PE32+ 写出器，无外部链接器） | 0 / 3 |

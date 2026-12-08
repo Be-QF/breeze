@@ -3,6 +3,23 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.6] — 2026-12-08
+
+REPL speaks the source language.
+
+### Added
+
+- `breeze` with no arguments starts a source-language REPL: bare statements such as
+  `print(1 + 2);` are wrapped in `fn main() { ... }` and executed immediately;
+  complete `fn` programs are accepted as-is
+- `:asm` switches to the bytecode dialect, `:lang` switches back; assembly is also
+  tried automatically if the source parse fails
+- prompt/output tuned for interactive use (`...` continuation, `bye` on exit)
+
+### Tests
+
+lang 17, jit 11, build 11, flame 28, bootstrap PASS (REPL is exercised manually)
+
 ## [0.7.5] — 2026-12-08
 
 `abs` reaches the native backend; release process documented.
