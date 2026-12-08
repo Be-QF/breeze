@@ -1,0 +1,10 @@
+// math.bz —— 数学内建：min / max / clamp
+fn main() {
+    print(min(3, 7));        // 3
+    print(max(3, 7));        // 7
+    print(min(-5, -2));      // -5
+    print(clamp(15, 0, 10)); // 10
+    print(clamp(-5, 0, 10)); // 0
+    print(clamp(5, 0, 10));  // 5
+    print(min(max(1, 9), 4)); // 4
+}

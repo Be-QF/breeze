@@ -3,6 +3,21 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.2] — 2026-12-08
+
+Standard library: `min` / `max` / `clamp`, plus a written reference.
+
+### Added
+
+- `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)` in the interpreter and the native
+  backend (the latter lowers them to `cmp` + `cmov`, no branches)
+- `docs/STDLIB.md`: every builtin with its signature and per-backend support status
+- `examples/lang/math.bz` as a golden
+
+### Tests
+
+lang 16, jit 10, build 11, flame 28, bootstrap PASS
+
 ## [0.7.1] — 2026-12-08
 
 Native FFI: `extern fn` declarations now compile into standalone executables.

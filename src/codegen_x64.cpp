@@ -540,6 +540,37 @@ private:
             place(l_done);
             return;
         }
+        // min / max / clamp compile to cmp + cmov, no branches
+        if ((c->callee == "min" || c->callee == "max") && c->args.size() == 2) {
+            gen_expr(c->args[0].get(), temp);
+            store_rax_at(slot_offset(temp));
+            gen_expr(c->args[1].get(), temp + 1);
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // mov rcx, rax
+            load_rax_at(slot_offset(temp));                  // rax = a
+            e_.b(0x48); e_.b(0x39); e_.b(0xC8);              // cmp rax, rcx
+            // min: if (a > b) a = b   (cmovg)   max: if (a < b) a = b (cmovl)
+            e_.b(0x48); e_.b(0x0F);
+            e_.b(static_cast<uint8_t>(c->callee == "min" ? 0x4F : 0x4C));
+            e_.b(0xC1);
+            return;
+        }
+        if (c->callee == "clamp" && c->args.size() == 3) {
+            gen_expr(c->args[0].get(), temp);
+            store_rax_at(slot_offset(temp));
+            gen_expr(c->args[1].get(), temp + 1);
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // rcx = lo
+            load_rax_at(slot_offset(temp));                  // rax = x
+            e_.b(0x48); e_.b(0x39); e_.b(0xC8);              // cmp rax, rcx
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4C); e_.b(0xC1); // cmovl rax, rcx  -> max(x, lo)
+            store_rax_at(slot_offset(temp));
+            gen_expr(c->args[2].get(), temp + 1);
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // rcx = hi
+            load_rax_at(slot_offset(temp));
+            e_.b(0x48); e_.b(0x39); e_.b(0xC8);              // cmp rax, rcx
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4F); e_.b(0xC1); // cmovg rax, rcx  -> min(., hi)
+            return;
+        }
+
         // foreign function: go through the IAT cell
         auto ex = extern_iat_.find(c->callee);
         if (ex != extern_iat_.end()) {

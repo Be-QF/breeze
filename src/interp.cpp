@@ -321,6 +321,26 @@ private:
             out = Value::integer(pos == std::string::npos ? -1 : static_cast<long long>(pos));
             return true;
         }
+        if (name == "min" || name == "max") {
+            need(2);
+            if (args[0].is_str() || args[1].is_str() || args[0].is_fn() || args[1].is_fn()) {
+                raise("'" + name + "' expects numbers", at->line, at->col);
+            }
+            const long long a = args[0].num;
+            const long long b = args[1].num;
+            out = Value::integer(name == "min" ? (a < b ? a : b) : (a > b ? a : b));
+            return true;
+        }
+        if (name == "clamp") {
+            need(3);
+            long long x = args[0].num;
+            const long long lo = args[1].num;
+            const long long hi = args[2].num;
+            if (x < lo) x = lo;
+            if (x > hi) x = hi;
+            out = Value::integer(x);
+            return true;
+        }
         if (name == "read_file") {
             need(1);
             need_str(0);
