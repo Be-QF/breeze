@@ -9,6 +9,12 @@
 
 #include <cctype>
 #include <cstdint>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -99,6 +105,7 @@ class Interpreter {
 public:
     explicit Interpreter(const Program& program) : program_(program) {
         for (const auto& fn : program.functions) functions_[fn->name] = fn.get();
+        for (const auto& ex : program.externs) externs_[ex->name] = ex.get();
     }
 
     bool run(RuntimeError& err) {
@@ -126,6 +133,8 @@ public:
 private:
     const Program& program_;
     std::unordered_map<std::string, const FnDecl*> functions_;
+    std::unordered_map<std::string, const ExternDecl*> externs_;
+    std::unordered_map<std::string, void*> lib_handles_;
     std::vector<std::shared_ptr<Env>> envs_;
     int depth_ = 0;
 
@@ -165,6 +174,67 @@ private:
             }
         }
         return false;
+    }
+
+    // ---- foreign calls (interpreter only; the native backend reports them) ----
+    Value call_extern(const ExternDecl* ex, const std::vector<Value>& args, const Call* at) {
+        if (args.size() != ex->params.size()) {
+            raise("foreign function '" + ex->name + "' expects " +
+                      std::to_string(ex->params.size()) + " argument(s), got " +
+                      std::to_string(args.size()),
+                  at->line, at->col);
+        }
+        if (args.size() > 4) {
+            raise("foreign function '" + ex->name + "': at most 4 arguments are supported",
+                  at->line, at->col);
+        }
+        for (const auto& a : args) {
+            if (a.is_str() || a.is_fn() || a.is_arr()) {
+                raise("foreign function '" + ex->name + "': only integer arguments are supported",
+                      at->line, at->col);
+            }
+        }
+
+        void* handle = nullptr;
+        auto hit = lib_handles_.find(ex->lib);
+        if (hit != lib_handles_.end()) {
+            handle = hit->second;
+        } else {
+#ifdef _WIN32
+            handle = static_cast<void*>(LoadLibraryA(ex->lib.c_str()));
+#else
+            handle = dlopen(ex->lib.c_str(), RTLD_NOW);
+#endif
+            if (!handle) {
+                raise("cannot load library '" + ex->lib + "'", at->line, at->col);
+            }
+            lib_handles_[ex->lib] = handle;
+        }
+
+#ifdef _WIN32
+        auto sym = reinterpret_cast<long long (*)()>(
+            GetProcAddress(static_cast<HMODULE>(handle), ex->name.c_str()));
+#else
+        auto sym = reinterpret_cast<long long (*)()>(dlsym(handle, ex->name.c_str()));
+#endif
+        if (!sym) {
+            raise("cannot find '" + ex->name + "' in '" + ex->lib + "'", at->line, at->col);
+        }
+
+        long long a0 = args.size() > 0 ? args[0].num : 0;
+        long long a1 = args.size() > 1 ? args[1].num : 0;
+        long long a2 = args.size() > 2 ? args[2].num : 0;
+        long long a3 = args.size() > 3 ? args[3].num : 0;
+        long long result = 0;
+        // Win64 / SysV both pass integer args in registers, so one cast per arity works.
+        switch (args.size()) {
+            case 0: result = reinterpret_cast<long long (*)()>(sym)(); break;
+            case 1: result = reinterpret_cast<long long (*)(long long)>(sym)(a0); break;
+            case 2: result = reinterpret_cast<long long (*)(long long, long long)>(sym)(a0, a1); break;
+            case 3: result = reinterpret_cast<long long (*)(long long, long long, long long)>(sym)(a0, a1, a2); break;
+            default: result = reinterpret_cast<long long (*)(long long, long long, long long, long long)>(sym)(a0, a1, a2, a3); break;
+        }
+        return Value::integer(result);
     }
 
     // ---- builtins ----------------------------------------------------------
@@ -455,6 +525,9 @@ private:
                 }
                 return call(target.fn, std::move(args), target.closure);
             }
+
+            auto fe = externs_.find(c->callee);
+            if (fe != externs_.end()) return call_extern(fe->second, args, c);
 
             Value builtin;
             if (try_builtin(c->callee, args, builtin, c)) return builtin;

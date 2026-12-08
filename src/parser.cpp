@@ -36,6 +36,12 @@ public:
 
     bool run(Program& out, ParseError& err) {
         while (!at(Tok::End)) {
+            if (at(Tok::KwExtern)) {
+                auto ext = parse_extern(err);
+                if (!ext) return false;
+                out.externs.push_back(std::move(ext));
+                continue;
+            }
             // Top-level `let` declares a global, evaluated before main().
             if (at(Tok::KwLet)) {
                 auto s = parse_stmt(err);
@@ -77,6 +83,39 @@ private:
     bool expect(Tok kind, ParseError& err, const char* what) {
         if (at(kind)) { advance(); return true; }
         return fail(err, cur(), std::string("expected ") + what);
+    }
+
+    std::unique_ptr<ExternDecl> parse_extern(ParseError& err) {
+        const Token& kw = cur();
+        advance();  // extern
+        if (!expect(Tok::KwFn, err, "'fn'")) return nullptr;
+        if (!at(Tok::Ident)) { fail(err, cur(), "expected foreign function name"); return nullptr; }
+        auto ext = std::make_unique<ExternDecl>();
+        ext->name = cur().text;
+        ext->line = kw.line;
+        ext->col = kw.col;
+        advance();
+        if (!expect(Tok::LParen, err, "'('")) return nullptr;
+        if (!at(Tok::RParen)) {
+            for (;;) {
+                if (!at(Tok::Ident)) { fail(err, cur(), "expected parameter name"); return nullptr; }
+                ext->params.push_back(cur().text);
+                advance();
+                if (at(Tok::Comma)) { advance(); continue; }
+                break;
+            }
+        }
+        if (!expect(Tok::RParen, err, "')'")) return nullptr;
+        if (!at(Tok::Ident) || cur().text != "from") {
+            fail(err, cur(), "expected 'from'");
+            return nullptr;
+        }
+        advance();
+        if (!at(Tok::Str)) { fail(err, cur(), "expected library name string"); return nullptr; }
+        ext->lib = cur().text;
+        advance();
+        if (!expect(Tok::Semi, err, "';'")) return nullptr;
+        return ext;
     }
 
     std::unique_ptr<FnDecl> parse_fn(ParseError& err) {

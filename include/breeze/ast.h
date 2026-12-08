@@ -72,7 +72,17 @@ struct FnDecl {
 
 struct FnStmt : Stmt { std::unique_ptr<FnDecl> fn; };
 
+// extern fn name(a, b) from "lib.dll";   -> FFI declaration (interpreter only)
+struct ExternDecl {
+    std::string name;
+    std::vector<std::string> params;
+    std::string lib;
+    int line = 0;
+    int col = 0;
+};
+
 struct Program {
+    std::vector<std::unique_ptr<ExternDecl>> externs;
     std::vector<StmtPtr> globals;   // top-level `let`, evaluated before main()
     std::vector<std::unique_ptr<FnDecl>> functions;
 };

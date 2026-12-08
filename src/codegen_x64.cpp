@@ -508,7 +508,9 @@ private:
         }
         auto it = fn_labels_.find(c->callee);
         if (it == fn_labels_.end()) {
-            throw Unsupported("call to unknown function '" + c->callee + "' in the native backend");
+            throw Unsupported("call to unknown function '" + c->callee +
+                              "' in the native backend (foreign calls run under 'breeze eval' "
+                              "only; native FFI lands in v0.7)");
         }
         if (c->args.size() > 4) {
             throw Unsupported("call to '" + c->callee + "' passes " + std::to_string(c->args.size()) +

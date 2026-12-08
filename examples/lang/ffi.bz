@@ -1,0 +1,9 @@
+// ffi.bz —— v0.7 FFI 骨架：调用 C 运行时
+extern fn labs(x) from "msvcrt.dll";
+extern fn abs(x) from "msvcrt.dll";
+
+fn main() {
+    print(labs(0 - 42));   // 42
+    print(labs(7));        // 7
+    print(abs(0 - 5));     // 5
+}

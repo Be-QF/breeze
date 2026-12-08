@@ -14,7 +14,7 @@ enum class Tok {
     Str,
 
     // keywords
-    KwFn, KwLet, KwIf, KwElse, KwWhile, KwReturn, KwPrint, KwBreak, KwContinue,
+    KwFn, KwLet, KwIf, KwElse, KwWhile, KwReturn, KwPrint, KwBreak, KwContinue, KwExtern,
     KwTrue, KwFalse,
 
     // punctuation

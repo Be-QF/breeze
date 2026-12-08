@@ -3,6 +3,25 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.0] — 2026-12-08
+
+FFI begins: the interpreter can call C functions from any dynamic library.
+
+### Added
+
+- `extern fn name(a, b) from "lib.dll";` top-level declarations
+- interpreter FFI dispatch: loads the library once (LoadLibraryA / dlopen), resolves
+  the symbol, calls it with up to 4 integer arguments, returns an integer
+- example: `examples/lang/ffi.bz` calls `labs` / `abs` from `msvcrt.dll`
+- native backend reports foreign calls explicitly (`native FFI lands in v0.7`) instead
+  of silently failing
+
+### Limitations
+
+- FFI arguments/returns are integers only (no strings/pointers yet)
+- the native backend does not emit foreign calls yet — `breeze eval` only
+- overload/ABI details beyond the 4-integer-register convention are not modelled
+
 ## [0.6.0] — 2026-12-08
 
 Native backend milestone: Breeze compiles its own source to x86-64 machine code and

@@ -21,6 +21,7 @@ const Kw kKeywords[] = {
     {"print", Tok::KwPrint},
     {"break", Tok::KwBreak},
     {"continue", Tok::KwContinue},
+    {"extern", Tok::KwExtern},
     // 中文别名（同义关键字，不改变语义）
     {"\xE5\x87\xBD\xE6\x95\xB0", Tok::KwFn},          // 函数
     {"\xE8\xAE\xA9", Tok::KwLet},                          // 让
@@ -75,6 +76,7 @@ const char* token_name(Tok kind) {
         case Tok::KwPrint: return "'print'";
         case Tok::KwBreak: return "'break'";
         case Tok::KwContinue: return "'continue'";
+        case Tok::KwExtern: return "'extern'";
         case Tok::KwTrue: return "'true'";
         case Tok::KwFalse: return "'false'";
         case Tok::LParen: return "'('";
