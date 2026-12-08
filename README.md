@@ -175,6 +175,7 @@ docs/               架构、编译器、自举、函数能力、ADR 决策记�
 - [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md)：自举三级定义、stage-1 实证、stage-2 还差什么。
 - [docs/FUNCTIONS.md](docs/FUNCTIONS.md)：函数能力与 Python 的逐项对照。
 - [docs/ADR-002-i18n-vs-ffi.md](docs/ADR-002-i18n-vs-ffi.md)：中文代码与多语言导入的决策记录。
+- [docs/HANDOFF.md](docs/HANDOFF.md)：状态快照与下一步入口。
 - [docs/RELEASE.md](docs/RELEASE.md)：发布前检查清单。
 - [docs/STDLIB.md](docs/STDLIB.md)：标准库参考（含两种后端支持状态）。
 - [CHANGELOG.md](CHANGELOG.md)：逐版本变更记录与实测数据。

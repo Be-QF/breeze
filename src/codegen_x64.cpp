@@ -388,9 +388,6 @@ private:
             gen_index_assign(ia, temp);
             return;
         }
-        if (auto* c = dynamic_cast<const Call*>(expr)) {
-            // len(array) reads the length word at [ptr]
-        }
         if (auto* b = dynamic_cast<const Binary*>(expr)) {
             gen_binary(b, temp);
             return;
