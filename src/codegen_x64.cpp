@@ -540,6 +540,33 @@ private:
             place(l_done);
             return;
         }
+        // ord(s): first byte code, exits with 2 on an empty string (same as eval)
+        if (c->callee == "ord" && c->args.size() == 1) {
+            gen_str_expr(c->args[0].get(), temp);            // rax = ptr, rdx = len
+            const int l_bad = new_label();
+            const int l_ok = new_label();
+            e_.b(0x48); e_.b(0x85); e_.b(0xD2);              // test rdx, rdx
+            jump_to(e_.jcc(0x84), l_bad);                     // je empty
+            e_.b(0x0F); e_.b(0xB6); e_.b(0x00);              // movzx eax, byte [rax]
+            jump_to(e_.jmp(), l_ok);
+            place(l_bad);
+            emit_out_of_range();
+            place(l_ok);
+            return;
+        }
+
+        // chr(n): one byte on the heap, returns (ptr, 1)
+        if (c->callee == "chr" && c->args.size() == 1) {
+            gen_expr(c->args[0].get(), temp);                // rax = n
+            e_.mov_imm64(11, heap_cursor_addr_);
+            e_.b(0x49); e_.b(0x8B); e_.b(0x13);              // mov rdx, [r11]  (buf)
+            e_.b(0x49); e_.b(0x83); e_.b(0x03); e_.b(0x08);  // add qword [r11], 8
+            e_.b(0x88); e_.b(0x02);                          // mov [rdx], al
+            e_.b(0x48); e_.b(0x89); e_.b(0xD0);              // mov rax, rdx    (ptr)
+            e_.b(0x48); e_.b(0xC7); e_.b(0xC2); e_.b32(1);   // mov rdx, 1      (len)
+            return;
+        }
+
         // find(s, sub): naive O(n*m) scan, returns index or -1
         if (c->callee == "find" && c->args.size() == 2) {
             gen_str_expr(c->args[0].get(), temp);
@@ -912,7 +939,8 @@ private:
         if (auto* c = dynamic_cast<const Call*>(e)) {
             if (c->callee == "substr") return c->args.size() == 3;
             if (c->args.size() != 1) return false;
-            return c->callee == "str" || c->callee == "upper" || c->callee == "lower";
+            return c->callee == "str" || c->callee == "upper" || c->callee == "lower" ||
+                   c->callee == "chr";
         }
         return false;
     }
@@ -944,7 +972,8 @@ private:
         if (auto* c = dynamic_cast<const Call*>(e)) {
             if (c->callee == "substr" && c->args.size() == 3) { gen_call(c, temp); return; }
             if (c->args.size() == 1 &&
-                (c->callee == "str" || c->callee == "upper" || c->callee == "lower")) {
+                (c->callee == "str" || c->callee == "upper" || c->callee == "lower" ||
+                 c->callee == "chr")) {
                 gen_call(c, temp);
                 return;
             }

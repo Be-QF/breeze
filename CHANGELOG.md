@@ -3,6 +3,20 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.11] — 2026-12-08
+
+`ord` / `chr` compile natively.
+
+### Added
+
+- `ord(s)` reads the first byte, exiting with code 2 on an empty string (same as eval)
+- `chr(n)` allocates one byte on the heap and returns (ptr, 1)
+- `examples/lang/strchr.bz` golden, including `chr(ord("Q"))`
+
+### Tests
+
+lang 22, jit 16, build 16, flame 28, bootstrap PASS
+
 ## [0.7.10] — 2026-12-08
 
 `find` compiles natively; the string library is complete on both backends.

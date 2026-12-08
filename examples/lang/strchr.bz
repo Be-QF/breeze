@@ -1,0 +1,10 @@
+// strchr.bz —— ord / chr
+fn main() {
+    print(ord("A"));            // 65
+    print(ord("breeze"));       // 98
+    print(chr(66));             // B
+    print(chr(48 + 7));         // 7
+    print("[" + chr(90) + "]"); // [Z]
+    let s = chr(ord("Q"));
+    print(s);                   // Q
+}
