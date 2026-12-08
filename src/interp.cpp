@@ -7,6 +7,7 @@
 // their surroundings (closures) and recursive local functions can see themselves.
 #include "breeze/interp.h"
 
+#include <cctype>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
@@ -215,6 +216,39 @@ private:
         if (name == "str") {
             need(1);
             out = Value::text(args[0].to_display());
+            return true;
+        }
+        if (name == "upper" || name == "lower") {
+            need(1);
+            need_str(0);
+            std::string s = args[0].str;
+            for (auto& c : s) {
+                c = static_cast<char>((name == "upper") ? std::toupper(static_cast<unsigned char>(c))
+                                                        : std::tolower(static_cast<unsigned char>(c)));
+            }
+            out = Value::text(std::move(s));
+            return true;
+        }
+        if (name == "substr") {
+            need(3);
+            need_str(0);
+            long long start = args[1].num;
+            long long len = args[2].num;
+            const std::string& s = args[0].str;
+            const long long n = static_cast<long long>(s.size());
+            if (start < 0) start = 0;
+            if (start > n) start = n;
+            if (len < 0) len = 0;
+            if (start + len > n) len = n - start;
+            out = Value::text(s.substr(static_cast<size_t>(start), static_cast<size_t>(len)));
+            return true;
+        }
+        if (name == "find") {
+            need(2);
+            need_str(0);
+            need_str(1);
+            const size_t pos = args[0].str.find(args[1].str);
+            out = Value::integer(pos == std::string::npos ? -1 : static_cast<long long>(pos));
             return true;
         }
         if (name == "read_file") {

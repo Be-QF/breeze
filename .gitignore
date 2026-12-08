@@ -26,3 +26,5 @@ breeze/makefile.win
 *.corrupt
 *.bak
 _share/
+# local secrets (never commit)
+.secrets/

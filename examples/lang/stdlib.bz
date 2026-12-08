@@ -1,0 +1,21 @@
+// stdlib.bz —— 字符串标准库内建
+//   upper(s) / lower(s) / substr(s, start, len) / find(s, sub)
+fn main() {
+    let s = "Breeze Language";
+
+    print(upper(s));              // BREEZE LANGUAGE
+    print(lower(s));              // breeze language
+    print(substr(s, 0, 6));       // Breeze
+    print(substr(s, 7, 8));       // Language
+    print(substr(s, 7, 999));     // Language（越界自动截断）
+    print(substr(s, 999, 3));     // 空串
+
+    print(find(s, "Lang"));       // 7
+    print(find(s, "zzz"));        // -1
+    print(find(s, ""));           // 0
+
+    // 组合使用
+    let word = substr(s, 7, 8);
+    print(upper(word));           // LANGUAGE
+    print(len(upper(word)));      // 8
+}

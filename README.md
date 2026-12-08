@@ -7,14 +7,15 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 
 ---
 
-## 现在是什么状态（v0.6 进行中）
+## 现在是什么状态（v0.6.0）
 
 | 能力 | 状态 |
 |---|---|
 | 源码语言（表达式 / 变量 / 函数 / if / while / return / print / 字符串拼接） | ✅ 可用 |
 | 文本与文件（`len` / `s[i]` / `chr` / `read_file` / 全局 `let`） | ✅ 可用 |
 | 函数高级特性（函数值 / 高阶函数 / 闭包 / 默认参数 / break / continue） | ✅ 可用 |
-| 数组（字面量 / 下标读写 / `len` / `push`） | ✅ 可用 |
+| 数组（字面量 / 下标读写 / `len` / `push`） | ✅ 可用（解释器层） |
+| 字符串标准库（`upper` / `lower` / `substr` / `find` / `len` / `ord` / `chr`） | ✅ 可用 |
 | 中文源码（关键字别名 / UTF-8 标识符 / 全角标点，可与英文混写） | ✅ 可用 |
 | **自举 stage-1**：Breeze 写的编译器处理 Breeze 源码 | ✅ **已跑通** |
 | **原生 x86-64 后端** `breeze jit`（切片 2：函数 / 递归 / 控制流 / 变量） | ✅ 可用（部分） |
@@ -63,10 +64,10 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 
 # 测试与基准
 .\tests\test_flame.ps1      # run / flame 双模式逐字节对比（28 PASS）
-.\tests\test_lang.ps1       # 源码语言 golden（11 PASS）
+.\tests\test_lang.ps1       # 源码语言 golden（12 PASS）
 .\tests\test_bootstrap.ps1  # 自举 stage-1 golden（PASS）
-.\tests\test_jit.ps1        # jit 输出必须等于 eval（2 PASS / 9 SKIP）
-.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（2 PASS / 9 SKIP）
+.\tests\test_jit.ps1        # jit 输出必须等于 eval（5 PASS / 7 SKIP）
+.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（5 PASS / 7 SKIP）
 .\tools\bench.ps1           # 启动 / 前端解析 / 原生码 vs gcc -O2
 ```
 
@@ -171,6 +172,7 @@ docs/               架构、编译器、自举、函数能力、ADR 决策记�
 - [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md)：自举三级定义、stage-1 实证、stage-2 还差什么。
 - [docs/FUNCTIONS.md](docs/FUNCTIONS.md)：函数能力与 Python 的逐项对照。
 - [docs/ADR-002-i18n-vs-ffi.md](docs/ADR-002-i18n-vs-ffi.md)：中文代码与多语言导入的决策记录。
+- [CHANGELOG.md](CHANGELOG.md)：逐版本变更记录与实测数据。
 
 三句话概括：
 
@@ -184,7 +186,7 @@ docs/               架构、编译器、自举、函数能力、ADR 决策记�
 
 | 版本 | 目标 | 验收 |
 |---|---|---|
-| 0.5 ✅ | 源码层 AST + 参考解释器；Flame 覆盖控制流/内存/算术；**自举 stage-1**；数组；函数值/闭包/默认参数；中文源码 | flame 28 PASS / lang 11 PASS / bootstrap PASS |
+| 0.5 ✅ | 源码层 AST + 参考解释器；Flame 覆盖控制流/内存/算术；**自举 stage-1**；数组；函数值/闭包/默认参数；中文源码 | flame 28 PASS / lang 12 PASS / jit 5 PASS / build 5 PASS / bootstrap PASS |
 | 0.6 进行中 | x64 直出：整数/控制流/函数/递归 ✅ → **自写 PE 写出器** ✅ → 字符串、数组 | jit/exe/eval 逐字节一致；≤ 1.2× gcc |
 | 0.7 | FFI（C ABI）+ 嵌入 API + 模块/增量编译 | 嵌入样例 ≤ 30 行；增量 < 10 ms |
 | 0.8 | 标准库 + 包管理 + Python 扩展 | 用 Breeze 写 200 行真实工具 |

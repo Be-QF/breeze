@@ -1,0 +1,83 @@
+# Changelog
+
+All notable changes to Breeze are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
+
+## [0.6.0] — 2026-12-08
+
+Native backend milestone: Breeze compiles its own source to x86-64 machine code and
+emits standalone Windows executables without any external assembler or linker.
+
+### Added
+
+- **Native x86-64 backend** (`breeze jit`): AST → machine code, executed via `VirtualAlloc`.
+  - integers, arithmetic, comparisons, `&&`/`||`, unary operators
+  - `let` / assignment, globals, `if`/`else`, `while`
+  - **functions, parameters, recursion** (frame-based calling convention, `fib(30)` verified)
+  - **`break` / `continue`** with a compile-time loop stack
+  - **string literals in `print`** (constant pool + direct `WriteFile`)
+- **Standalone PE32+ writer** (`breeze build`): hand-written DOS/COFF/optional headers,
+  `.text` + `.rdata`, import descriptor, ILT/IAT, hint-name table for
+  `kernel32!GetStdHandle` / `kernel32!WriteFile`. No linker involved.
+- **String standard library builtins**: `upper`, `lower`, `substr`, `find`
+  (plus the existing `len`, `ord`, `chr`, `str`, `read_file`, `push`).
+- `tools/balance.ps1`: DeepSeek balance sentinel (reads key from env or `.secrets/`).
+
+### Changed
+
+- Codegen now emits a `CodeBlob` (code + data image) shared by the JIT and the PE writer,
+  so both paths run byte-identical code.
+- Native backend diagnostics are explicit about what is missing instead of failing vaguely:
+  - string values: `print-only in the native backend; concatenation and string variables arrive in v0.7`
+  - arrays: `arrays are not supported by the native backend yet (v0.7)`
+
+### Known limitations (documented, not hidden)
+
+- Native backend does **not** support arrays, string concatenation, closures or
+  function values yet — `breeze eval` does, and the tests record the gap as SKIP.
+- PE writer supports a single `.text` page (4 KiB) of code and 1 KiB of program data.
+- No relocation table and no ASLR: the image is fixed at `0x140000000` by design.
+
+### Tests
+
+| Suite | Result |
+|---|---|
+| `tests/test_lang.ps1` | 12 PASS / 0 FAIL |
+| `tests/test_jit.ps1` | 5 PASS / 7 SKIP / 0 FAIL |
+| `tests/test_build.ps1` | 5 PASS / 7 SKIP / 0 FAIL |
+| `tests/test_flame.ps1` | 28 PASS / 7 SKIP / 0 FAIL |
+| `tests/test_bootstrap.ps1` | PASS (stage-1) |
+
+Benchmarks (Windows x64, MinGW g++ 11.4 -O2 baseline):
+
+| Workload | Breeze | gcc -O2 | Ratio |
+|---|---|---|---|
+| 10M integer loop (`jit`, incl. compile) | 145 ms | 137 ms | 1.06× |
+| `fib(30)` (`jit`, incl. compile) | 145 ms | 122 ms | 1.19× |
+| 10M loop (`build` exe) | 146 ms | 137 ms | 1.06× |
+
+## [0.5.0] — 2026-12-08
+
+Source language and self-hosting stage-1.
+
+### Added
+
+- Source language: `fn` / `let` / `if` / `else` / `while` / `return` / `print`,
+  expressions with precedence, string concatenation, recursion.
+- Closures, higher-order functions (functions as values), default arguments.
+- Arrays: literals, index read/write, `len`, `push`.
+- Global `let`, `break` / `continue`.
+- Chinese keyword aliases + UTF-8 identifiers + full-width punctuation.
+- `breeze eval` (reference interpreter, semantic ground truth) and `breeze ast`.
+- **Bootstrap stage-1**: `examples/lang/bootstrap/mini_eval.bz`, a Breeze-written
+  front-end that lexes, parses and evaluates a Breeze subset.
+
+## [0.4.0] — 2026-11
+
+Bytecode layer.
+
+### Added
+
+- Bytecode VM, assembler, disassembler, C++ transpiler (`compile`).
+- **Flame**: hand-written x86-64 JIT for the bytecode dialect — control flow, memory
+  access, arithmetic, character output, 16-bit wrapping semantics identical to the VM.

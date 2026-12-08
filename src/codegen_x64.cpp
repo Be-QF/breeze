@@ -353,8 +353,19 @@ private:
             gen_binary(b, temp);
             return;
         }
-        throw Unsupported("unsupported expression in the native backend (strings/arrays/closures "
-                          "come next; 'breeze eval' supports them today)");
+        if (dynamic_cast<const StrLit*>(expr)) {
+            throw Unsupported(
+                "string values are print-only in the native backend; concatenation and string "
+                "variables arrive in v0.7 (run 'breeze eval' meanwhile)");
+        }
+        if (dynamic_cast<const ArrayLit*>(expr) || dynamic_cast<const Index*>(expr) ||
+            dynamic_cast<const IndexAssign*>(expr)) {
+            throw Unsupported(
+                "arrays are not supported by the native backend yet (v0.7); run 'breeze eval' "
+                "meanwhile");
+        }
+        throw Unsupported("unsupported expression in the native backend; run 'breeze eval' "
+                          "meanwhile");
     }
 
     void gen_binary(const Binary* b, int temp) {
