@@ -1,0 +1,11 @@
+// strfind.bz —— find：命中、未命中、空串、边界
+fn main() {
+    let s = "breeze language";
+    print(find(s, "lang"));   // 7
+    print(find(s, "zzz"));    // -1
+    print(find(s, ""));       // 0
+    print(find(s, "breeze")); // 0
+    print(find(s, "e"));      // 2
+    print(find("aaa", "aa")); // 0
+    print(find("abc", "abcd")); // -1
+}

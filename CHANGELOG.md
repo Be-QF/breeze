@@ -3,6 +3,25 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.10] — 2026-12-08
+
+`find` compiles natively; the string library is complete on both backends.
+
+### Added
+
+- `find(s, sub)` in the native backend: nested scan returning the first index or -1,
+  covering empty needles and needles longer than the haystack
+- `examples/lang/strfind.bz` golden
+
+### Fixed
+
+- `lea rax,[r8+rcx]` was emitted with REX.R set, which silently produced
+  `lea r8,[r8+rcx]` and overwrote the haystack pointer (segfault)
+
+### Tests
+
+lang 21, jit 15, build 15, flame 28, bootstrap PASS
+
 ## [0.7.9] — 2026-12-08
 
 `substr` compiles natively.

@@ -540,6 +540,58 @@ private:
             place(l_done);
             return;
         }
+        // find(s, sub): naive O(n*m) scan, returns index or -1
+        if (c->callee == "find" && c->args.size() == 2) {
+            gen_str_expr(c->args[0].get(), temp);
+            e_.b(0x49); e_.b(0x89); e_.b(0xC0);              // mov r8, rax   (s ptr)
+            e_.b(0x49); e_.b(0x89); e_.b(0xD1);              // mov r9, rdx   (s len)
+            gen_str_expr(c->args[1].get(), temp);
+            e_.b(0x49); e_.b(0x89); e_.b(0xC2);              // mov r10, rax  (sub ptr)
+            e_.b(0x49); e_.b(0x89); e_.b(0xD3);              // mov r11, rdx  (sub len)
+
+            e_.b(0x31); e_.b(0xC9);                          // xor ecx, ecx   (i)
+
+            const int l_outer = new_label();
+            const int l_inner = new_label();
+            const int l_next = new_label();
+            const int l_found = new_label();
+            const int l_none = new_label();
+            const int l_done = new_label();
+
+            place(l_outer);
+            e_.b(0x4C); e_.b(0x89); e_.b(0xC8);              // mov rax, r9
+            e_.b(0x4C); e_.b(0x29); e_.b(0xD8);              // sub rax, r11   (len - sublen)
+            e_.b(0x48); e_.b(0x39); e_.b(0xC1);              // cmp rcx, rax
+            jump_to(e_.jcc(0x8F), l_none);                    // jg none
+
+            e_.b(0x31); e_.b(0xD2);                          // xor edx, edx   (j)
+            place(l_inner);
+            e_.b(0x4C); e_.b(0x39); e_.b(0xDA);              // cmp rdx, r11
+            jump_to(e_.jcc(0x8D), l_found);                   // jge found
+
+            e_.b(0x49); e_.b(0x8D); e_.b(0x04); e_.b(0x08);  // lea rax, [r8+rcx]  (REX.R must stay 0)
+            e_.b(0x0F); e_.b(0xB6); e_.b(0x04); e_.b(0x10);  // movzx eax, byte [rax+rdx]
+            e_.b(0x41); e_.b(0x0F); e_.b(0xB6); e_.b(0x1C); e_.b(0x12);  // movzx ebx,[r10+rdx]
+            e_.b(0x38); e_.b(0xD8);                          // cmp al, bl
+            jump_to(e_.jcc(0x85), l_next);                    // jne next
+            e_.b(0x48); e_.b(0xFF); e_.b(0xC2);              // inc rdx
+            jump_to(e_.jmp(), l_inner);
+
+            place(l_next);
+            e_.b(0x48); e_.b(0xFF); e_.b(0xC1);              // inc rcx
+            jump_to(e_.jmp(), l_outer);
+
+            place(l_found);
+            e_.b(0x48); e_.b(0x89); e_.b(0xC8);              // mov rax, rcx
+            jump_to(e_.jmp(), l_done);
+
+            place(l_none);
+            e_.b(0x48); e_.b(0xC7); e_.b(0xC0); e_.b32(0xFFFFFFFFu);  // mov rax, -1
+
+            place(l_done);
+            return;
+        }
+
         // substr(s, start, count): pure arithmetic, clamping both ends
         if (c->callee == "substr" && c->args.size() == 3) {
             gen_str_expr(c->args[0].get(), temp);            // rax = ptr, rdx = len
