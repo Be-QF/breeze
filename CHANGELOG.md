@@ -15,7 +15,8 @@ emits standalone Windows executables without any external assembler or linker.
   - `let` / assignment, globals, `if`/`else`, `while`
   - **functions, parameters, recursion** (frame-based calling convention, `fib(30)` verified)
   - **`break` / `continue`** with a compile-time loop stack
-  - **string literals in `print`** (constant pool + direct `WriteFile`)
+  - **strings**: literals, string variables (ptr+len slots), `+` concatenation via a
+    bump heap, and direct `WriteFile` output
 - **Standalone PE32+ writer** (`breeze build`): hand-written DOS/COFF/optional headers,
   `.text` + `.rdata`, import descriptor, ILT/IAT, hint-name table for
   `kernel32!GetStdHandle` / `kernel32!WriteFile`. No linker involved.
@@ -33,8 +34,10 @@ emits standalone Windows executables without any external assembler or linker.
 
 ### Known limitations (documented, not hidden)
 
-- Native backend does **not** support arrays, string concatenation, closures or
-  function values yet — `breeze eval` does, and the tests record the gap as SKIP.
+- Native backend does **not** support arrays, closures or function values yet —
+  `breeze eval` does, and the tests record the gap as SKIP.
+- String values ARE supported natively: literals, string variables (two frame slots)
+  and `+` concatenation through a bump heap in `.rdata` / the JIT data area.
 - PE writer supports a single `.text` page (4 KiB) of code and 1 KiB of program data.
 - No relocation table and no ASLR: the image is fixed at `0x140000000` by design.
 
@@ -43,8 +46,8 @@ emits standalone Windows executables without any external assembler or linker.
 | Suite | Result |
 |---|---|
 | `tests/test_lang.ps1` | 12 PASS / 0 FAIL |
-| `tests/test_jit.ps1` | 5 PASS / 7 SKIP / 0 FAIL |
-| `tests/test_build.ps1` | 5 PASS / 7 SKIP / 0 FAIL |
+| `tests/test_jit.ps1` | 6 PASS / 6 SKIP / 0 FAIL |
+| `tests/test_build.ps1` | 6 PASS / 6 SKIP / 0 FAIL |
 | `tests/test_flame.ps1` | 28 PASS / 7 SKIP / 0 FAIL |
 | `tests/test_bootstrap.ps1` | PASS (stage-1) |
 

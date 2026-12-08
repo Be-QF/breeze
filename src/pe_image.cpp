@@ -29,7 +29,7 @@ constexpr uint32_t kRdataIat = 0x440;
 constexpr uint32_t kRdataHintGetstd = 0x458;
 constexpr uint32_t kRdataHintWritefile = 0x468;
 constexpr uint32_t kRdataDllName = 0x474;
-constexpr uint32_t kRdataSize = 0x600;
+constexpr uint32_t kRdataSize = 0x2000;  // data + imports + 4 KiB concat heap
 
 inline uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
 

@@ -111,6 +111,15 @@ public:
     CodeBlob compile(const Program& program) {
         newline_addr_ = alloc_string("\r\n");   // stable CRLF literal for print(str)
 
+        // A bump heap for string concatenation lives at data_base + 0x1000.
+        heap_cursor_addr_ = alloc_global();
+        heap_start_ = data_base_ + 0x1000;
+        {
+            e_.b(0x48); e_.b(0xB8); e_.b64(heap_cursor_addr_);  // mov rax, &cursor
+            e_.b(0x48); e_.b(0xBA); e_.b64(heap_start_);        // mov rdx, heap_start
+            e_.b(0x48); e_.b(0x89); e_.b(0x10);                 // mov [rax], rdx
+        }
+
         const FnDecl* main_fn = nullptr;
         for (const auto& fn : program.functions) {
             if (fn->name == "main") main_fn = fn.get();
@@ -168,6 +177,7 @@ private:
         int epilogue = 0;
         bool global_context = false;
         std::vector<std::pair<int, int>> loops;   // {continue target, break target}
+        std::unordered_map<std::string, bool> str_vars;   // local name -> is string
     };
 
     Emitter e_;
@@ -182,6 +192,9 @@ private:
     std::unordered_map<int, size_t> label_pos_;
     std::vector<uint8_t> data_image_;   // bytes for [data_base_+16, data_cursor_)
     uint64_t newline_addr_ = 0;
+    std::unordered_map<std::string, bool> global_is_str_;
+    uint64_t heap_cursor_addr_ = 0;
+    uint64_t heap_start_ = 0;
     std::vector<std::pair<int, int>> patches_;
     int next_label_ = 1;
     FnState* cur_ = nullptr;
@@ -531,6 +544,123 @@ private:
         e_.b(0x9D);                                      // popfq
     }
 
+    bool expr_is_str(const Expr* e) {
+        if (dynamic_cast<const StrLit*>(e)) return true;
+        if (auto* v = dynamic_cast<const VarRef*>(e)) {
+            if (cur_) {
+                auto it = cur_->str_vars.find(v->name);
+                if (it != cur_->str_vars.end()) return it->second;
+            }
+            auto g = global_is_str_.find(v->name);
+            if (g != global_is_str_.end()) return g->second;
+            return false;
+        }
+        if (auto* b = dynamic_cast<const Binary*>(e)) {
+            if (b->op == BinOp::Add) return expr_is_str(b->lhs.get()) || expr_is_str(b->rhs.get());
+            return false;
+        }
+        return false;
+    }
+
+    // result: rax = pointer, rdx = length
+    void gen_str_expr(const Expr* e, int temp) {
+        if (auto* s = dynamic_cast<const StrLit*>(e)) {
+            e_.mov_imm64(0, alloc_string(s->value));
+            e_.b(0x48); e_.b(0xBA); e_.b64(static_cast<uint64_t>(s->value.size()));
+            return;
+        }
+        if (auto* v = dynamic_cast<const VarRef*>(e)) {
+            auto it = cur_->locals.find(v->name);
+            if (it != cur_->locals.end()) {
+                load_rax_at(slot_offset(it->second));
+                load_reg_at(2, slot_offset(it->second + 1));
+                return;
+            }
+            auto g = globals_.find(v->name);
+            if (g == globals_.end()) throw Unsupported("unknown string variable '" + v->name + "'");
+            e_.mov_imm64(11, g->second);
+            e_.b(0x49); e_.b(0x8B); e_.b(0x03);              // mov rax, [r11]
+            e_.b(0x49); e_.b(0x8B); e_.b(0x53); e_.b(0x08);  // mov rdx, [r11+8]
+            return;
+        }
+        if (auto* b = dynamic_cast<const Binary*>(e)) {
+            if (b->op == BinOp::Add) { gen_concat(b, temp); return; }
+        }
+        throw Unsupported("unsupported string expression in the native backend");
+    }
+
+    void gen_concat(const Binary* b, int temp) {
+        gen_str_expr(b->lhs.get(), temp);
+        store_rax_at(slot_offset(temp));        // ptrA
+        store_reg_at(2, slot_offset(temp + 1)); // lenA
+        gen_str_expr(b->rhs.get(), temp + 2);
+        store_rax_at(slot_offset(temp + 2));    // ptrB
+        store_reg_at(2, slot_offset(temp + 3)); // lenB
+
+        load_rax_at(slot_offset(temp + 1));                       // rax = lenA
+        e_.b(0x48); e_.b(0x03); e_.b(0x85); e_.b32(slot_offset(temp + 3));  // add rax, lenB
+        store_rax_at(slot_offset(temp + 4));                      // total
+
+        e_.mov_imm64(11, heap_cursor_addr_);
+        e_.b(0x49); e_.b(0x8B); e_.b(0x03);        // mov rax, [r11]   dst
+        e_.b(0x49); e_.b(0x89); e_.b(0xC2);        // mov r10, rax
+
+        load_rax_at(slot_offset(temp));
+        e_.b(0x48); e_.b(0x89); e_.b(0xC6);        // mov rsi, rax
+        load_reg_at(1, slot_offset(temp + 1));     // rcx = lenA
+        e_.b(0x4C); e_.b(0x89); e_.b(0xD7);        // mov rdi, r10
+        e_.b(0xFC);                                 // cld
+        e_.b(0xF3); e_.b(0xA4);                    // rep movsb
+
+        load_rax_at(slot_offset(temp + 2));
+        e_.b(0x48); e_.b(0x89); e_.b(0xC6);        // mov rsi, rax
+        load_reg_at(1, slot_offset(temp + 3));     // rcx = lenB
+        e_.b(0xF3); e_.b(0xA4);                    // rep movsb
+
+        e_.mov_imm64(11, heap_cursor_addr_);
+        e_.b(0x49); e_.b(0x89); e_.b(0x3B);        // mov [r11], rdi
+
+        e_.b(0x4C); e_.b(0x89); e_.b(0xD0);        // mov rax, r10   (ptr)
+        load_reg_at(2, slot_offset(temp + 4));     // rdx = total
+    }
+
+    // rdx = pointer, r8 = length, straight from frame slots; adds CRLF.
+    void emit_print_slots(int temp) {
+        e_.b(0x9C);
+        e_.b(0x50); e_.b(0x51); e_.b(0x52); e_.b(0x57);
+        e_.b(0x41); e_.b(0x50); e_.b(0x41); e_.b(0x51);
+        e_.b(0x49); e_.b(0x89); e_.b(0xE5);              // mov r13, rsp
+        e_.b(0x48); e_.b(0x83); e_.b(0xE4); e_.b(0xF0);  // and rsp, -16
+        e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x50);  // sub rsp, 80
+
+        auto write_slots = [&](int ptr_off, int len_off) {
+            e_.b(0x48); e_.b(0x8B); e_.b(0x95); e_.b32(ptr_off);   // mov rdx, [rbp+ptr]
+            e_.b(0x4C); e_.b(0x8B); e_.b(0x85); e_.b32(len_off);   // mov r8, [rbp+len]
+            e_.b(0x48); e_.b(0xA1); e_.b64(stdout_slot_);          // mov rax, [stdout_slot]
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);                    // mov rcx, rax
+            e_.b(0x4C); e_.b(0x8D); e_.b(0x4C); e_.b(0x24); e_.b(0x28);
+            e_.b(0x48); e_.b(0xC7); e_.b(0x44); e_.b(0x24); e_.b(0x20); e_.b32(0);
+            e_.b(0x48); e_.b(0xA1); e_.b64(writefile_slot_);
+            e_.b(0xFF); e_.b(0xD0);                                // call rax
+        };
+
+        write_slots(slot_offset(temp), slot_offset(temp + 1));
+        // CRLF
+        e_.b(0x48); e_.b(0xBA); e_.b64(newline_addr_);             // mov rdx, "\r\n"
+        e_.b(0x49); e_.b(0xB8); e_.b64(2);                         // mov r8, 2
+        e_.b(0x48); e_.b(0xA1); e_.b64(stdout_slot_);
+        e_.b(0x48); e_.b(0x89); e_.b(0xC1);
+        e_.b(0x4C); e_.b(0x8D); e_.b(0x4C); e_.b(0x24); e_.b(0x28);
+        e_.b(0x48); e_.b(0xC7); e_.b(0x44); e_.b(0x24); e_.b(0x20); e_.b32(0);
+        e_.b(0x48); e_.b(0xA1); e_.b64(writefile_slot_);
+        e_.b(0xFF); e_.b(0xD0);
+
+        e_.b(0x4C); e_.b(0x89); e_.b(0xEC);              // mov rsp, r13
+        e_.b(0x41); e_.b(0x59); e_.b(0x41); e_.b(0x58);
+        e_.b(0x5F); e_.b(0x5A); e_.b(0x59); e_.b(0x58);
+        e_.b(0x9D);                                      // popfq
+    }
+
     // Write a known-length string, then CRLF (matching `breeze eval`).
     void emit_print_str(uint64_t addr, uint64_t len) {
         auto write = [&](uint64_t ptr, uint64_t n) {
@@ -560,6 +690,26 @@ private:
     // ---- statements ----
     void gen_stmt(const Stmt* s) {
         if (auto* let = dynamic_cast<const LetStmt*>(s)) {
+            if (expr_is_str(let->init.get())) {
+                gen_str_expr(let->init.get(), kTempBase);
+                if (cur_->global_context) {
+                    const uint64_t ptr_cell = alloc_global();
+                    const uint64_t len_cell = alloc_global();
+                    e_.mov_imm64(11, ptr_cell);
+                    e_.b(0x49); e_.b(0x89); e_.b(0x03);      // mov [r11], rax
+                    e_.mov_imm64(11, len_cell);
+                    e_.b(0x49); e_.b(0x89); e_.b(0x13);      // mov [r11], rdx
+                    globals_[let->name] = ptr_cell;
+                    global_is_str_[let->name] = true;
+                } else {
+                    const int slot = declare_local(let->name);
+                    declare_local(let->name + "#len");
+                    cur_->str_vars[let->name] = true;
+                    store_rax_at(slot_offset(slot));
+                    store_reg_at(2, slot_offset(slot + 1));
+                }
+                return;
+            }
             gen_expr(let->init.get(), kTempBase);
             if (cur_->global_context) {
                 uint64_t addr = alloc_global();
@@ -573,8 +723,11 @@ private:
             return;
         }
         if (auto* p = dynamic_cast<const PrintStmt*>(s)) {
-            if (auto* lit = dynamic_cast<const StrLit*>(p->value.get())) {
-                emit_print_str(alloc_string(lit->value), lit->value.size());
+            if (expr_is_str(p->value.get())) {
+                gen_str_expr(p->value.get(), kTempBase);
+                store_rax_at(slot_offset(kTempBase));        // ptr
+                store_reg_at(2, slot_offset(kTempBase + 1)); // len
+                emit_print_slots(kTempBase);
                 return;
             }
             gen_expr(p->value.get(), kTempBase);
