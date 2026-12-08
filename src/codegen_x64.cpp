@@ -540,6 +540,53 @@ private:
             place(l_done);
             return;
         }
+        // str(n) -> itoa into the heap, returns (rax = ptr, rdx = len)
+        if (c->callee == "str" && c->args.size() == 1) {
+            gen_expr(c->args[0].get(), temp);                 // rax = value
+            e_.mov_imm64(11, heap_cursor_addr_);
+            e_.b(0x49); e_.b(0x8B); e_.b(0x13);              // mov rdx, [r11]   base
+            e_.b(0x49); e_.b(0x83); e_.b(0x03); e_.b(0x20);  // add qword [r11], 32
+            e_.b(0x48); e_.b(0x89); e_.b(0xD6);              // mov rsi, rdx     (rsi = base)
+            e_.b(0x48); e_.b(0x83); e_.b(0xC6); e_.b(0x20);  // add rsi, 32      (rsi = end)
+
+            const int l_pos = new_label();
+            e_.b(0x45); e_.b(0x31); e_.b(0xC0);              // xor r8d, r8d   (sign flag)
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);              // test rax, rax
+            jump_to(e_.jcc(0x89), l_pos);                     // jns positive
+            e_.b(0x41); e_.b(0xB8); e_.b32(1);               // mov r8d, 1
+            e_.b(0x48); e_.b(0xF7); e_.b(0xD8);              // neg rax
+            place(l_pos);
+
+            e_.b(0x49); e_.b(0x89); e_.b(0xF1);              // mov r9, rsi    (write cursor)
+            e_.b(0x31); e_.b(0xC9);                          // xor ecx, ecx   (digits)
+            e_.b(0xBF); e_.b32(10);                          // mov edi, 10
+
+            const size_t itoa_loop = e_.pos();
+            e_.b(0x31); e_.b(0xD2);                          // xor edx, edx
+            e_.b(0x48); e_.b(0xF7); e_.b(0xF7);              // div rdi
+            e_.b(0x83); e_.b(0xC2); e_.b(0x30);              // add edx, '0'
+            e_.b(0x49); e_.b(0xFF); e_.b(0xC9);              // dec r9
+            e_.b(0x41); e_.b(0x88); e_.b(0x11);              // mov [r9], dl
+            e_.b(0xFF); e_.b(0xC1);                          // inc ecx
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);              // test rax, rax
+            {
+                int rel = static_cast<int>(itoa_loop) - static_cast<int>(e_.pos() + 2);
+                e_.b(0x75); e_.b(static_cast<uint8_t>(rel)); // jnz itoa_loop
+            }
+
+            const int l_no_sign = new_label();
+            e_.b(0x45); e_.b(0x85); e_.b(0xC0);              // test r8d, r8d
+            jump_to(e_.jcc(0x84), l_no_sign);                 // je nosign
+            e_.b(0x49); e_.b(0xFF); e_.b(0xC9);              // dec r9
+            e_.b(0x41); e_.b(0xC6); e_.b(0x01); e_.b(0x2D);  // mov byte [r9], '-'
+            e_.b(0xFF); e_.b(0xC1);                          // inc ecx
+            place(l_no_sign);
+
+            e_.b(0x4C); e_.b(0x89); e_.b(0xC8);              // mov rax, r9   (ptr)
+            e_.b(0x48); e_.b(0x89); e_.b(0xCA);              // mov rdx, rcx  (len)
+            return;
+        }
+
         // abs(x) -> cmp/neg/cmovl, no branches
         if (c->callee == "abs" && c->args.size() == 1) {
             gen_expr(c->args[0].get(), temp);
@@ -727,6 +774,9 @@ private:
             if (b->op == BinOp::Add) return expr_is_str(b->lhs.get()) || expr_is_str(b->rhs.get());
             return false;
         }
+        if (auto* c = dynamic_cast<const Call*>(e)) {
+            return c->callee == "str" && c->args.size() == 1;
+        }
         return false;
     }
 
@@ -753,6 +803,9 @@ private:
         }
         if (auto* b = dynamic_cast<const Binary*>(e)) {
             if (b->op == BinOp::Add) { gen_concat(b, temp); return; }
+        }
+        if (auto* c = dynamic_cast<const Call*>(e)) {
+            if (c->callee == "str" && c->args.size() == 1) { gen_call(c, temp); return; }
         }
         throw Unsupported("unsupported string expression in the native backend");
     }

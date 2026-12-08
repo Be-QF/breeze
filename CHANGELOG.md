@@ -3,6 +3,25 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.7] — 2026-12-08
+
+`str(n)` compiles natively, so strings can carry numbers.
+
+### Added
+
+- `str(n)` in the native backend: hand-rolled itoa into the heap, returns (ptr, len),
+  handles negatives, and participates in `+` concatenation
+- `examples/lang/strnum.bz` golden: `"n = " + str(123)` → `n = 123`
+
+### Fixed
+
+- `str(...)` now counts as a string expression, so `print(str(n))` and
+  `"a" + str(n)` take the string path instead of printing a raw pointer
+
+### Tests
+
+lang 18, jit 12, build 12, flame 28, bootstrap PASS
+
 ## [0.7.6] — 2026-12-08
 
 REPL speaks the source language.

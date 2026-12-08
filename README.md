@@ -69,7 +69,7 @@ Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节�
 .\tests\test_flame.ps1      # run / flame 双模式逐字节对比（28 PASS）
 .\tests\test_lang.ps1       # 源码语言 golden（15 PASS）
 .\tests\test_bootstrap.ps1  # 自举 stage-1 golden（PASS）
-.\tests\test_jit.ps1        # jit 输出必须等于 eval（11 PASS / 5 SKIP）
+.\tests\test_jit.ps1        # jit 输出必须等于 eval（12 PASS / 6 SKIP）
 .\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（10 PASS / 5 SKIP）
 .\tools\bench.ps1           # 启动 / 前端解析 / 原生码 vs gcc -O2
 ```

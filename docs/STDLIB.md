@@ -12,7 +12,7 @@
 | `len` | `len(s) -> i64` | 字节长度 | ✅ | ✅ |
 | `ord` | `ord(s) -> i64` | 首字节码值，空串报错 | ✅ | ❌ |
 | `chr` | `chr(n) -> str` | 整数转单字符 | ✅ | ❌ |
-| `str` | `str(v) -> str` | 任意值转显示字符串 | ✅ | ❌ |
+| `str` | `str(v) -> str` | 任意值转显示字符串 | ✅ | ✅（整数） |
 | `upper` | `upper(s) -> str` | 大写 | ✅ | ❌ |
 | `lower` | `lower(s) -> str` | 小写 | ✅ | ❌ |
 | `substr` | `substr(s, start, len) -> str` | 子串，越界自动截断 | ✅ | ❌ |

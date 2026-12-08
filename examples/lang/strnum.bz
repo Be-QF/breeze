@@ -1,0 +1,9 @@
+// strnum.bz —— str(n) 与字符串拼接
+fn main() {
+    print(str(42));            // 42
+    print(str(0));             // 0
+    print(str(0 - 7));         // -7
+    print("n = " + str(123));  // n = 123
+    let total = 6 * 7;
+    print("total: " + str(total)); // total: 42
+}
