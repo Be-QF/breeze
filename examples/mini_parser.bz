@@ -1,0 +1,125 @@
+; mini_parser.bz —— 纯 Breeze 写的指令识别器（修复版）
+    MOVI R0, token1
+    CALL check_instruction
+
+    MOVI R0, token2
+    CALL check_instruction
+
+    MOVI R0, token3
+    CALL check_instruction
+
+    MOVI R0, token4
+    CALL check_instruction
+    HALT
+
+; --- 子程序：check_instruction ---
+; 输入 R0 = 单词指针
+check_instruction:
+    PUSH R0
+
+    ; 1. 检查是不是 HALT
+    MOVI R1, kw_halt
+    CALL strcmp
+    MOVI R5, 1
+    CMP R2, R5
+    JZ do_halt
+
+    ; 2. 检查是不是 MOVI
+    POP R0
+    PUSH R0
+    MOVI R1, kw_movi
+    CALL strcmp
+    MOVI R5, 1
+    CMP R2, R5
+    JZ do_movi
+
+    ; 3. 检查是不是 PRINTCH
+    POP R0
+    PUSH R0
+    MOVI R1, kw_printch
+    CALL strcmp
+    MOVI R5, 1
+    CMP R2, R5
+    JZ do_printch
+
+    ; 没找到
+    MOVI R0, msg_unknown
+    CALL print_str
+    JMP check_end
+
+do_halt:
+    MOVI R0, msg_halt
+    CALL print_str
+    JMP check_end
+
+do_movi:
+    MOVI R0, msg_movi
+    CALL print_str
+    JMP check_end
+
+do_printch:
+    MOVI R0, msg_printch
+    CALL print_str
+
+check_end:
+    POP R0
+    RET
+
+; --- 子程序：print_str ---
+; 输入 R0 = 字符串指针
+print_str:
+    PUSH R0
+    PUSH R1
+ps_loop:
+    LOAD R1, R0
+    JZ ps_done
+    PRINTCH R1
+    INC R0
+    JMP ps_loop
+ps_done:
+    MOVI R1, 10     ; 打印真正的换行符 '\n'
+    PRINTCH R1
+    POP R1
+    POP R0
+    RET
+
+; --- 子程序：strcmp ---
+; 输入 R0, R1, 输出 R2 (1=相等, 0=不等)
+strcmp:
+    PUSH R0
+    PUSH R1
+strcmp_loop:
+    LOAD R3, R0
+    LOAD R4, R1
+    CMP R3, R4
+    JNZ strcmp_ne
+    MOVI R5, 0
+    CMP R3, R5
+    JZ strcmp_eq
+    INC R0
+    INC R1
+    JMP strcmp_loop
+strcmp_ne:
+    MOVI R2, 0
+    JMP strcmp_end
+strcmp_eq:
+    MOVI R2, 1
+strcmp_end:
+    POP R1
+    POP R0
+    RET
+
+; --- 数据段 ---
+token1: DB "HALT"
+token2: DB "MOVI"
+token3: DB "PRINTCH"
+token4: DB "ADD"
+
+kw_halt:    DB "HALT"
+kw_movi:    DB "MOVI"
+kw_printch: DB "PRINTCH"
+
+msg_halt:    DB "-> Opcode: 0x00 (HALT)"
+msg_movi:    DB "-> Opcode: 0x21 (MOVI)"
+msg_printch: DB "-> Opcode: 0x51 (PRINTCH)"
+msg_unknown: DB "-> Unknown"

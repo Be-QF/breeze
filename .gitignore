@@ -1,0 +1,28 @@
+# build artifacts
+build/
+*.exe
+*.o
+*.obj
+*.lib
+*.dll
+*.pdb
+*.ilk
+*.exp
+
+# JIT / codegen dumps
+*.jit.bin
+*.x64.bin
+*.bin
+
+# editor / IDE
+.vscode/
+.idea/
+*.code-workspace
+
+# RedPanda generated makefile
+breeze/makefile.win
+
+# local scratch
+*.corrupt
+*.bak
+_share/

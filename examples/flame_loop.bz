@@ -1,0 +1,11 @@
+    MOVI R0, 0      ; sum = 0
+    MOVI R1, 1      ; i = 1
+loop:
+    ADD R0, R1      ; sum += i
+    INC R1          ; i++
+    MOVI R2, 11     
+    CMP R1, R2      ; 比较 i 和 11
+    JZ end          ; 相等就跳出去
+    JMP loop        ; 否则继续循环
+end:
+    HALT

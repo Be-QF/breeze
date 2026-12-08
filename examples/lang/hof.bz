@@ -1,0 +1,15 @@
+// hof.bz —— 函数是一等值：赋值、传参、调用、打印
+fn double(x) {
+    return x * 2;
+}
+
+fn apply(f, value) {
+    return f(value);
+}
+
+fn main() {
+    let g = double;          // 函数可以赋给变量
+    print(g(21));            // 42
+    print(apply(double, 10)); // 20：函数可以作为参数
+    print(str(g));           // <fn double>
+}

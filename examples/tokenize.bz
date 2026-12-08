@@ -1,0 +1,74 @@
+; tokenize.bz —— 简易词法分析器
+; 读入文本，按空格/换行/逗号切分，存入内存 0x2000，然后逐行打印
+    MOVI R1, 0x2000   ; R1 = 内存写入指针
+
+read_loop:
+    READCH R0
+    JZ read_done      ; 读到 EOF 结束
+
+    ; 检查是否是分隔符
+    ; 1. 空格 ' ' (32)
+    MOVI R2, 32
+    CMP R0, R2
+    JZ write_sep
+
+    ; 2. 换行 '\n' (10)
+    MOVI R2, 10
+    CMP R0, R2
+    JZ write_sep
+
+    ; 3. 逗号 ',' (44)
+    MOVI R2, 44
+    CMP R0, R2
+    JZ write_sep
+
+    ; 不是分隔符，写入内存
+    STORE R0, R1
+    INC R1
+    JMP read_loop
+
+write_sep:
+    ; 检查上一个写入的字符是否已经是 0（避免连续分隔符写入多个 0）
+    MOV R2, R1
+    DEC R2
+    LOAD R3, R2
+    JZ read_loop      ; 如果上一个已经是 0，直接跳过
+
+    ; 写入 0 作为单词结束标志
+    MOVI R2, 0
+    STORE R2, R1
+    INC R1
+    JMP read_loop
+
+read_done:
+    ; 整个文件读完了，补一个 0 作为结束标记
+    MOVI R2, 0
+    STORE R2, R1
+
+    ; --- 打印阶段 ---
+    MOVI R3, 0x2000   ; R3 = 读取指针
+print_loop:
+    LOAD R0, R3
+    MOVI R2, 0
+    CMP R0, R2
+    JZ print_newline  ; 遇到 0，去处理换行
+
+    ; 不是 0，直接打印
+    PRINTCH R0
+    INC R3
+    JMP print_loop
+
+print_newline:
+    INC R3            ; 指针先往后走一格
+    LOAD R1, R3       ; 偷看一下下一个字符
+    MOVI R2, 0
+    CMP R1, R2
+    JZ print_end      ; 如果下一个也是 0，说明所有单词打印完了
+
+    ; 否则，打印一个换行符，继续打印下一个单词
+    MOVI R0, 10
+    PRINTCH R0
+    JMP print_loop
+
+print_end:
+    HALT

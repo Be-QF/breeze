@@ -1,0 +1,8 @@
+; PRINTCH 最小用例
+    MOVI R0, 72
+    PRINTCH R0
+    MOVI R0, 73
+    PRINTCH R0
+    MOVI R0, 10
+    PRINTCH R0
+    HALT

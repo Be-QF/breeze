@@ -1,0 +1,13 @@
+; demo.bz —— 计算 1+2+...+10，结果应为 55
+    MOVI R0, 0      ; sum = 0
+    MOVI R1, 1      ; i = 1
+    MOVI R2, 11     ; limit = 11
+loop:
+    ADD  R0, R1     ; sum += i
+    INC  R1         ; i++
+    CMP  R1, R2     ; 比较 i 和 11
+    JZ   end        ; i == 11 时结束
+    JMP  loop
+end:
+    PRINT R0        ; 输出 55
+    HALT

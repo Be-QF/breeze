@@ -1,0 +1,78 @@
+; mini_compiler.bz —— 纯 Breeze 编写的微型编译器（自举实验）
+    ; 1. 读取源码文件
+    MOVI R0, 1        ; syscall 1 = read
+    MOVI R1, fname_in
+    MOVI R2, 0x2000   ; 源码存入 0x2000
+    SYSCALL
+    ; 如果读取失败 (R4=0xFFFF)，直接退出
+    MOVI R5, 0xFFFF
+    CMP R4, R5
+    JZ error_end
+
+    ; 2. 准备输出缓冲区指针
+    MOVI R7, 0x8000   ; R7 是输出机器码的指针
+    MOVI R6, 0x2000   ; R6 是遍历源码的指针
+
+parse_loop:
+    LOAD R1, R6       ; 读源码字符
+    JZ parse_done     ; 读到 0，解析结束
+    
+    ; 检查当前字符是否是 'H' (72)
+    MOVI R2, 72
+    CMP R1, R2
+    JZ try_halt
+
+    INC R6
+    JMP parse_loop
+
+try_halt:
+    ; 这里为了简化，我们假设读到 H 就是 HALT（实际编译器需要 strcmp）
+    ; 直接把 HALT 的机器码 0x00 写入输出缓冲区
+    MOVI R2, 0x00
+    STORE R2, R7
+    INC R7
+    
+    ; 顺便跳过后面的 "ALT"
+    INC R6
+    INC R6
+    INC R6
+    INC R6
+    JMP parse_loop
+
+parse_done:
+    ; 3. 把编译好的机器码写入文件
+    MOVI R0, 2        ; syscall 2 = write
+    MOVI R1, fname_out
+    MOVI R2, 0x8000   ; 机器码起始地址
+    MOV R3, R7
+    MOVI R4, 0x8000
+    SUB R3, R4        ; R3 = 写入的字节数 (R7 - 0x8000)
+    SYSCALL
+
+    ; 打印写入字节数
+    PRINT R3
+    HALT
+
+error_end:
+    MOVI R0, msg_err
+    CALL print_str
+    HALT
+
+; --- 子程序：print_str ---
+print_str:
+    PUSH R0
+    PUSH R1
+ps_loop:
+    LOAD R1, R0
+    JZ ps_done
+    PRINTCH R1
+    INC R0
+    JMP ps_loop
+ps_done:
+    POP R1
+    POP R0
+    RET
+
+fname_in:  DB "hello2.bz"
+fname_out: DB "hello.bin"
+msg_err:   DB "Error reading file"

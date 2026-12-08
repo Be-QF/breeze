@@ -1,0 +1,18 @@
+// fizzbuzz.bz —— 取模、逻辑运算、else-if 链
+fn main() {
+    let i = 1;
+    while (i <= 20) {
+        let fizz = i % 3 == 0;
+        let buzz = i % 5 == 0;
+        if (fizz && buzz) {
+            print("FizzBuzz");
+        } else if (fizz) {
+            print("Fizz");
+        } else if (buzz) {
+            print("Buzz");
+        } else {
+            print(i);
+        }
+        i = i + 1;
+    }
+}

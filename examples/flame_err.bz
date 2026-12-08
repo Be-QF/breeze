@@ -1,0 +1,5 @@
+; Flame 报错拦截验证：LOAD(0x22) 尚未在 Flame 中实现
+; 期望输出: [Flame JIT Error] Unsupported Breeze opcode 0x22 at PC=0x4
+        MOVI R0, 5
+        LOAD R1, R0
+        HALT

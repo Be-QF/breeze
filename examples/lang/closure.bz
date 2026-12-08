@@ -1,0 +1,17 @@
+// closure.bz —— 嵌套函数 + 闭包捕获
+//   每次调用 make_adder 都会创建一个独立的环境，
+//   返回的函数记住当时的 n。
+fn make_adder(n) {
+    fn add(x) {
+        return x + n;        // 捕获外层的 n
+    }
+    return add;
+}
+
+fn main() {
+    let add5 = make_adder(5);
+    let add100 = make_adder(100);
+    print(add5(1));          // 6
+    print(add100(1));        // 101
+    print(add5(add100(0)));  // 105：两个闭包互不干扰
+}

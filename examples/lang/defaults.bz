@@ -1,0 +1,10 @@
+// defaults.bz —— 默认参数（尾部参数可省略）
+fn greet(name, greeting = "hi", punct = "!") {
+    print(greeting + " " + name + punct);
+}
+
+fn main() {
+    greet("breeze");               // hi breeze!
+    greet("breeze", "hello");      // hello breeze!
+    greet("breeze", "yo", "?");    // yo breeze?
+}

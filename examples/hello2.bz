@@ -1,0 +1,3 @@
+; hello2.bz —— 用 PRINTSTR 输出字符串
+    PRINTSTR "HELLO, BREEZE!"
+    HALT

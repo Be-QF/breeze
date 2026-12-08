@@ -1,0 +1,15 @@
+// loop_control.bz —— break / continue
+fn main() {
+    let i = 0;
+    while (i < 10) {
+        i = i + 1;
+        if (i == 3) {
+            continue;          // 跳过 3
+        }
+        if (i == 6) {
+            break;             // 6 之后停止
+        }
+        print(i);
+    }
+    print(999);
+}

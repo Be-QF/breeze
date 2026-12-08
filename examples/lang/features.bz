@@ -1,0 +1,21 @@
+// features.bz —— 文本处理与全局状态（自举所需的最小能力集）
+//   len(s)        字符串长度
+//   s[i]          取字节（返回整数码）
+//   chr(n)        整数转单字符字符串
+//   read_file(p)  读文件为字符串
+//   顶层 let      全局变量，函数内可直接赋值
+let counter = 10;
+
+fn bump(by) {
+    counter = counter + by;
+    return counter;
+}
+
+fn main() {
+    let text = "hello";
+    print(len(text));
+    print(text[1]);
+    print(chr(65));
+    print(bump(5));
+    print(bump(5));
+}

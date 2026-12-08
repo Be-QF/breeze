@@ -1,0 +1,8 @@
+; cat.bz —— 读取整个文件并打印出来
+loop:
+    READCH R0
+    JZ done          ; 读到 EOF (0) 就结束
+    PRINTCH R0
+    JMP loop
+done:
+    HALT

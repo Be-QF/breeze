@@ -1,0 +1,12 @@
+; strprint.bz —— 字符串存在数据段，用循环逐字符打印
+    MOVI R1, msg
+loop:
+    LOADR R0, R1
+    JZ done
+    PRINTCH R0
+    INC R1
+    JMP loop
+done:
+    HALT
+
+msg: DB "HELLO, BREEZE!"

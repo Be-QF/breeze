@@ -1,0 +1,16 @@
+; 16 位回绕一致性验证（铁律 1：run 是唯一真相）
+; 期望输出: PRINT: R0 = 1 / R2 = 65534 / R3 = 0 / R4 = 65535
+        MOVI R0, 65535
+        MOVI R1, 2
+        ADD R0, R1        ; 65535+2 = 1（& 0xFFFF）
+        PRINT R0
+        MOVI R2, 0
+        SUB R2, R1        ; 0-2 = 65534（回绕）
+        PRINT R2
+        MOVI R3, 65535
+        INC R3            ; 0（回绕）
+        PRINT R3
+        MOVI R4, 0
+        DEC R4            ; 65535（回绕）
+        PRINT R4
+        HALT

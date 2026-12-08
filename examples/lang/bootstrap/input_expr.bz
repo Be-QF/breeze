@@ -1,0 +1,8 @@
+// input_expr.bz —— 给 stage-1 自举程序吃的 Breeze 源码子集
+// 只允许 print(<整数表达式>);  这是 mini_eval.bz 支持的语法范围
+
+print(1 + 2 * 3);
+print((4 - 1) * 5);
+print(100 / 7);
+print(2 * (3 + 4) - 5);
+print(-3 + 10);

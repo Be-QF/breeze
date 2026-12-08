@@ -1,0 +1,662 @@
+// Breeze toolchain - source-level x86-64 code generator (v0.6, slice 2)
+// Part of Breeze 0.6. See LICENSE / README.md.
+//
+// AST in, machine code out, executed through VirtualAlloc. No bytecode layer.
+//
+// Slice 2 adds functions: stack frames, parameters, calls, recursion, return.
+//
+// Calling convention (Win64-flavoured, our own since we control both sides):
+//   - arguments 1..4 in RCX, RDX, R8, R9; return value in RAX
+//   - frame:  push rbp / mov rbp,rsp / sub rsp, FRAME
+//   - frame layout: slots 0..15 = parameters + locals, 16..23 = expression temps,
+//     32 bytes of shadow space at the bottom. FRAME = 224, a multiple of 16, so
+//     rsp stays 16-byte aligned inside the function body (required before `call`).
+//   - temporaries live in the frame, never on the stack, so rsp never moves
+//     between prologue and epilogue and alignment can't drift.
+//
+// Still not in this slice: strings, arrays, closures. `breeze eval` stays the
+// semantic truth; `tests/test_jit.ps1` enforces byte-identical output.
+#include "breeze/ast.h"
+#include "breeze/commands.h"
+#include "breeze/pe_image.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <windows.h>
+
+namespace {
+
+using namespace breeze;
+
+struct Unsupported : std::runtime_error {
+    Unsupported(const std::string& what) : std::runtime_error(what) {}
+};
+
+class Emitter {
+public:
+    std::vector<uint8_t> code;
+
+    size_t pos() const { return code.size(); }
+    void b(uint8_t v) { code.push_back(v); }
+    void b32(uint32_t v) {
+        for (int i = 0; i < 4; ++i) code.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFF));
+    }
+    void b64(uint64_t v) {
+        for (int i = 0; i < 8; ++i) code.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFF));
+    }
+
+    void mov_imm64(uint8_t reg, uint64_t v) {
+        b(static_cast<uint8_t>(0x48 | (reg >= 8 ? 0x01 : 0x00)));
+        b(static_cast<uint8_t>(0xB8 + (reg & 7)));
+        b64(v);
+    }
+
+    int jmp() {
+        b(0xE9);
+        int at = static_cast<int>(code.size());
+        b32(0);
+        return at;
+    }
+    int jcc(uint8_t cc) {
+        b(0x0F);
+        b(cc);
+        int at = static_cast<int>(code.size());
+        b32(0);
+        return at;
+    }
+    int call() {
+        b(0xE8);
+        int at = static_cast<int>(code.size());
+        b32(0);
+        return at;
+    }
+
+    void patch(int at, size_t target) {
+        int32_t rel = static_cast<int32_t>(target) - static_cast<int32_t>(at + 4);
+        for (int i = 0; i < 4; ++i) code[at + i] = static_cast<uint8_t>((rel >> (8 * i)) & 0xFF);
+    }
+};
+
+constexpr int kFrameSize = 224;      // 16-aligned; see header comment
+constexpr int kVarSlots = 16;        // parameters + locals
+constexpr int kTempBase = 16;        // expression temporaries start here
+constexpr int kTempSlots = 7;        // 16..22 usable, 23 kept as scratch
+
+class CodeGen {
+public:
+    // stdout_slot / writefile_slot are absolute addresses of two 8-byte cells that
+    // hold the console handle and the WriteFile entry point. JIT mode fills them
+    // from the host; EXE mode points them at the loader-filled IAT and a startup
+    // stub that calls GetStdHandle.
+    CodeGen(uint64_t data_base, uint64_t stdout_slot, uint64_t writefile_slot,
+            bool exe_mode = false, uint64_t getstd_slot = 0)
+        : data_base_(data_base), data_cursor_(data_base),
+          stdout_slot_(stdout_slot), writefile_slot_(writefile_slot),
+          exe_mode_(exe_mode), getstd_slot_(getstd_slot) {}
+
+    std::vector<uint8_t> compile(const Program& program) {
+        const FnDecl* main_fn = nullptr;
+        for (const auto& fn : program.functions) {
+            if (fn->name == "main") main_fn = fn.get();
+            fn_labels_[fn->name] = new_label();
+        }
+        if (!main_fn) throw Unsupported("no fn main()");
+
+        // ---- standalone EXE: resolve the console handle before anything prints ----
+        if (exe_mode_) {
+            e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x28);  // sub rsp, 0x28
+            e_.b(0x48); e_.b(0xB9); e_.b64(0xFFFFFFFFFFFFFFF5ull);  // mov rcx, -11 (STD_OUTPUT_HANDLE)
+            e_.b(0x48); e_.b(0xA1); e_.b64(getstd_slot_);    // mov rax, [getstd_iat]
+            e_.b(0xFF); e_.b(0xD0);                          // call rax
+            e_.b(0x48); e_.b(0xA3); e_.b64(stdout_slot_);    // mov [stdout_slot], rax
+            e_.b(0x48); e_.b(0x83); e_.b(0xC4); e_.b(0x28);  // add rsp, 0x28
+        }
+
+        // ---- entry stub: align, call main, restore, return ----
+        e_.b(0x41); e_.b(0x54);              // push r12
+        e_.b(0x41); e_.b(0x55);              // push r13  (print uses it as scratch)
+        e_.b(0x41); e_.b(0x56);              // push r14  (print uses it as sign flag)
+        e_.b(0x49); e_.b(0x89); e_.b(0xE4);  // mov r12, rsp
+        e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x20);  // sub rsp, 32 (shadow)
+        int call_main = e_.call();
+        jump_to(call_main, fn_labels_["main"]);
+        e_.b(0x4C); e_.b(0x89); e_.b(0xE4);  // mov rsp, r12
+        e_.b(0x41); e_.b(0x5E);              // pop r14
+        e_.b(0x41); e_.b(0x5D);              // pop r13
+        e_.b(0x41); e_.b(0x5C);              // pop r12
+        e_.b(0xC3);                          // ret
+
+        // ---- compile every function ----
+        for (const auto& fn : program.functions) {
+            place(fn_labels_[fn->name]);
+            gen_function(fn.get(), fn.get() == main_fn ? &program.globals : nullptr);
+        }
+
+        for (const auto& p : patches_) e_.patch(p.first, label_pos_[p.second]);
+        return e_.code;
+    }
+
+    uint64_t data_used() const { return data_cursor_ - data_base_; }
+
+private:
+    struct FnState {
+        std::unordered_map<std::string, int> locals;
+        int next_slot = 0;
+        int epilogue = 0;
+        bool global_context = false;
+    };
+
+    Emitter e_;
+    uint64_t data_base_;
+    uint64_t data_cursor_;
+    uint64_t stdout_slot_;
+    uint64_t writefile_slot_;
+    bool exe_mode_ = false;
+    uint64_t getstd_slot_ = 0;
+    std::unordered_map<std::string, int> fn_labels_;
+    std::unordered_map<std::string, uint64_t> globals_;
+    std::unordered_map<int, size_t> label_pos_;
+    std::vector<std::pair<int, int>> patches_;
+    int next_label_ = 1;
+    FnState* cur_ = nullptr;
+
+    int new_label() { return next_label_++; }
+    void place(int label) { label_pos_[label] = e_.pos(); }
+    void jump_to(int site, int label) { patches_.push_back({site, label}); }
+
+    int slot_offset(int slot) const { return -8 * (slot + 1); }
+
+    // Frame slots can go below -128, so every [rbp+off] uses disp32.
+    void store_rax_at(int off) {
+        e_.b(0x48); e_.b(0x89); e_.b(0x85); e_.b32(static_cast<uint32_t>(off));
+    }
+    void load_rax_at(int off) {
+        e_.b(0x48); e_.b(0x8B); e_.b(0x85); e_.b32(static_cast<uint32_t>(off));
+    }
+    void store_reg_at(uint8_t reg, int off) {   // rcx=1, rdx=2, r8=8, r9=9
+        e_.b(static_cast<uint8_t>(reg >= 8 ? 0x4C : 0x48));
+        e_.b(0x89);
+        e_.b(static_cast<uint8_t>(0x85 | ((reg & 7) << 3)));
+        e_.b32(static_cast<uint32_t>(off));
+    }
+    void load_reg_at(uint8_t reg, int off) {
+        e_.b(static_cast<uint8_t>(reg >= 8 ? 0x4C : 0x48));
+        e_.b(0x8B);
+        e_.b(static_cast<uint8_t>(0x85 | ((reg & 7) << 3)));
+        e_.b32(static_cast<uint32_t>(off));
+    }
+
+    uint64_t alloc_global() {
+        uint64_t addr = data_cursor_;
+        data_cursor_ += 8;
+        if (data_cursor_ - data_base_ > 1000) throw Unsupported("too many globals");
+        return addr;
+    }
+
+    int declare_local(const std::string& name) {
+        if (cur_->next_slot >= kVarSlots) {
+            throw Unsupported("too many locals in '" + std::string("function") +
+                              "' (limit " + std::to_string(kVarSlots) + ", params included)");
+        }
+        int slot = cur_->next_slot++;
+        cur_->locals[name] = slot;
+        return slot;
+    }
+
+    // ---- variables ----
+    void store_var(const std::string& name) {
+        auto it = cur_->locals.find(name);
+        if (it != cur_->locals.end()) {
+            store_rax_at(slot_offset(it->second));
+            return;
+        }
+        auto g = globals_.find(name);
+        if (g == globals_.end()) throw Unsupported("assignment to undefined variable '" + name + "'");
+        e_.mov_imm64(11, g->second);
+        e_.b(0x49); e_.b(0x89); e_.b(0x03);   // mov [r11], rax
+    }
+
+    void load_var(const std::string& name) {
+        auto it = cur_->locals.find(name);
+        if (it != cur_->locals.end()) {
+            load_rax_at(slot_offset(it->second));
+            return;
+        }
+        auto g = globals_.find(name);
+        if (g == globals_.end()) throw Unsupported("undefined variable '" + name + "'");
+        e_.mov_imm64(11, g->second);
+        e_.b(0x49); e_.b(0x8B); e_.b(0x03);   // mov rax, [r11]
+    }
+
+    // ---- functions ----
+    void gen_function(const FnDecl* fn, const std::vector<StmtPtr>* globals) {
+        if (fn->params.size() > 4) {
+            throw Unsupported("function '" + fn->name + "' has " + std::to_string(fn->params.size()) +
+                              " parameters; the native backend supports at most 4");
+        }
+        FnState st;
+        st.epilogue = new_label();
+        cur_ = &st;
+
+        e_.b(0x55);                                         // push rbp
+        e_.b(0x48); e_.b(0x89); e_.b(0xE5);                 // mov rbp, rsp
+        e_.b(0x48); e_.b(0x81); e_.b(0xEC); e_.b32(kFrameSize);  // sub rsp, FRAME
+
+        // spill parameters into their slots
+        for (size_t i = 0; i < fn->params.size(); ++i) {
+            int slot = declare_local(fn->params[i]);
+            const int off = slot_offset(slot);
+            switch (i) {
+                case 0: store_reg_at(1, off); break;   // rcx
+                case 1: store_reg_at(2, off); break;   // rdx
+                case 2: store_reg_at(8, off); break;   // r8
+                default: store_reg_at(9, off); break;  // r9
+            }
+        }
+
+        // Global initialisers run at the top of main (main is always called first).
+        if (globals) {
+            cur_->global_context = true;
+            for (const auto& g : *globals) gen_stmt(g.get());
+            cur_->global_context = false;
+        }
+
+        for (const auto& s : fn->body) gen_stmt(s.get());
+
+        e_.b(0x31); e_.b(0xC0);                             // xor eax, eax  (implicit return 0)
+        place(st.epilogue);
+        e_.b(0x48); e_.b(0x89); e_.b(0xEC);                 // mov rsp, rbp
+        e_.b(0x5D);                                         // pop rbp
+        e_.b(0xC3);                                         // ret
+        cur_ = nullptr;
+    }
+
+    // ---- expressions: result in RAX ----
+    void gen_expr(const Expr* expr, int temp) {
+        if (temp > kTempBase + kTempSlots) throw Unsupported("expression nesting too deep for the JIT");
+
+        if (auto* i = dynamic_cast<const IntLit*>(expr)) {
+            e_.b(0x48); e_.b(0xC7); e_.b(0xC0); e_.b32(static_cast<uint32_t>(i->value));
+            return;
+        }
+        if (auto* b = dynamic_cast<const BoolLit*>(expr)) {
+            e_.mov_imm64(0, b->value ? 1 : 0);
+            return;
+        }
+        if (auto* v = dynamic_cast<const VarRef*>(expr)) {
+            load_var(v->name);
+            return;
+        }
+        if (auto* a = dynamic_cast<const Assign*>(expr)) {
+            gen_expr(a->value.get(), temp);
+            store_var(a->name);
+            return;
+        }
+        if (auto* u = dynamic_cast<const Unary*>(expr)) {
+            gen_expr(u->operand.get(), temp);
+            if (u->op == UnOp::Neg) {
+                e_.b(0x48); e_.b(0xF7); e_.b(0xD8);         // neg rax
+            } else {
+                e_.b(0x48); e_.b(0x85); e_.b(0xC0);         // test rax, rax
+                e_.b(0x0F); e_.b(0x94); e_.b(0xC0);         // sete al
+                e_.b(0x0F); e_.b(0xB6); e_.b(0xC0);         // movzx eax, al
+            }
+            return;
+        }
+        if (auto* c = dynamic_cast<const Call*>(expr)) {
+            gen_call(c, temp);
+            return;
+        }
+        if (auto* b = dynamic_cast<const Binary*>(expr)) {
+            gen_binary(b, temp);
+            return;
+        }
+        throw Unsupported("unsupported expression in the native backend (strings/arrays/closures "
+                          "come next; 'breeze eval' supports them today)");
+    }
+
+    void gen_binary(const Binary* b, int temp) {
+        if (b->op == BinOp::And) {
+            const int l_false = new_label();
+            const int l_end = new_label();
+            gen_expr(b->lhs.get(), temp);
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);              // test rax, rax
+            jump_to(e_.jcc(0x84), l_false);                   // je false
+            gen_expr(b->rhs.get(), temp);
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);
+            e_.b(0x0F); e_.b(0x95); e_.b(0xC0);              // setne al
+            e_.b(0x0F); e_.b(0xB6); e_.b(0xC0);              // movzx eax, al
+            jump_to(e_.jmp(), l_end);
+            place(l_false);
+            e_.b(0x31); e_.b(0xC0);                          // xor eax, eax
+            place(l_end);
+            return;
+        }
+        if (b->op == BinOp::Or) {
+            const int l_true = new_label();
+            const int l_end = new_label();
+            gen_expr(b->lhs.get(), temp);
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);
+            jump_to(e_.jcc(0x85), l_true);                    // jne true
+            gen_expr(b->rhs.get(), temp);
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);
+            e_.b(0x0F); e_.b(0x95); e_.b(0xC0);
+            e_.b(0x0F); e_.b(0xB6); e_.b(0xC0);
+            jump_to(e_.jmp(), l_end);
+            place(l_true);
+            e_.mov_imm64(0, 1);
+            place(l_end);
+            return;
+        }
+
+        gen_expr(b->lhs.get(), temp);
+        const int off = slot_offset(temp);
+        store_rax_at(off);
+        gen_expr(b->rhs.get(), temp + 1);
+        e_.b(0x48); e_.b(0x89); e_.b(0xC1);   // mov rcx, rax
+        load_rax_at(off);
+
+        switch (b->op) {
+            case BinOp::Add: e_.b(0x48); e_.b(0x01); e_.b(0xC8); break;              // add rax, rcx
+            case BinOp::Sub: e_.b(0x48); e_.b(0x29); e_.b(0xC8); break;              // sub rax, rcx
+            case BinOp::Mul: e_.b(0x48); e_.b(0x0F); e_.b(0xAF); e_.b(0xC1); break;  // imul rax, rcx
+            case BinOp::Div:
+                e_.b(0x48); e_.b(0x99);                                             // cqo
+                e_.b(0x48); e_.b(0xF7); e_.b(0xF9); break;                          // idiv rcx
+            case BinOp::Mod:
+                e_.b(0x48); e_.b(0x99);                                             // cqo
+                e_.b(0x48); e_.b(0xF7); e_.b(0xF9);                                 // idiv rcx
+                e_.b(0x48); e_.b(0x89); e_.b(0xD0); break;                          // mov rax, rdx
+            case BinOp::Lt: setcc(0x9C); break;
+            case BinOp::Le: setcc(0x9E); break;
+            case BinOp::Gt: setcc(0x9F); break;
+            case BinOp::Ge: setcc(0x9D); break;
+            case BinOp::Eq: setcc(0x94); break;
+            case BinOp::Ne: setcc(0x95); break;
+            default: throw Unsupported("unsupported binary operator in the native backend");
+        }
+    }
+
+    void setcc(uint8_t cc) {
+        e_.b(0x48); e_.b(0x39); e_.b(0xC8);  // cmp rax, rcx
+        e_.b(0x0F); e_.b(cc); e_.b(0xC0);    // setcc al
+        e_.b(0x0F); e_.b(0xB6); e_.b(0xC0);  // movzx eax, al
+    }
+
+    void gen_call(const Call* c, int temp) {
+        auto it = fn_labels_.find(c->callee);
+        if (it == fn_labels_.end()) {
+            throw Unsupported("call to unknown function '" + c->callee + "' in the native backend");
+        }
+        if (c->args.size() > 4) {
+            throw Unsupported("call to '" + c->callee + "' passes " + std::to_string(c->args.size()) +
+                              " arguments; the native backend supports at most 4");
+        }
+        // Evaluate every argument into its own temp slot first: evaluation can
+        // clobber RCX/RDX/R8/R9.
+        for (size_t i = 0; i < c->args.size(); ++i) {
+            gen_expr(c->args[i].get(), temp + static_cast<int>(i));
+            store_rax_at(slot_offset(temp + static_cast<int>(i)));
+        }
+        // Load them into the argument registers.
+        static const uint8_t kArgEnc[4] = {1, 2, 8, 9};  // rcx, rdx, r8, r9
+        for (size_t i = 0; i < c->args.size(); ++i) {
+            load_reg_at(kArgEnc[i], slot_offset(temp + static_cast<int>(i)));
+        }
+        jump_to(e_.call(), it->second);
+    }
+
+    // ---- print: hand-rolled itoa + WriteFile (signed, CRLF) ----
+    void emit_print_rax() {
+        e_.b(0x9C);                          // pushfq
+        e_.b(0x50); e_.b(0x51); e_.b(0x52); e_.b(0x57);
+        e_.b(0x41); e_.b(0x50); e_.b(0x41); e_.b(0x51);
+        e_.b(0x49); e_.b(0x89); e_.b(0xE5);  // mov r13, rsp
+        e_.b(0x48); e_.b(0x83); e_.b(0xE4); e_.b(0xF0);  // and rsp, -16
+        e_.b(0x48); e_.b(0x83); e_.b(0xEC); e_.b(0x50);  // sub rsp, 80
+
+        const int l_positive = new_label();
+        e_.b(0x45); e_.b(0x31); e_.b(0xF6);  // xor r14d, r14d
+        e_.b(0x48); e_.b(0x85); e_.b(0xC0);  // test rax, rax
+        jump_to(e_.jcc(0x89), l_positive);    // jns
+        e_.b(0x41); e_.b(0xBE); e_.b32(1);   // mov r14d, 1
+        e_.b(0x48); e_.b(0xF7); e_.b(0xD8);  // neg rax
+        place(l_positive);
+
+        e_.b(0xBF); e_.b32(10);              // mov edi, 10
+        e_.b(0x31); e_.b(0xC9);              // xor ecx, ecx
+        e_.b(0x48); e_.b(0x89); e_.b(0xE6);  // mov rsi, rsp
+        e_.b(0x48); e_.b(0x83); e_.b(0xC6); e_.b(0x3C);  // add rsi, 60
+
+        int loop = static_cast<int>(e_.pos());
+        e_.b(0x31); e_.b(0xD2);              // xor edx, edx
+        e_.b(0x48); e_.b(0xF7); e_.b(0xF7);  // div rdi
+        e_.b(0x83); e_.b(0xC2); e_.b(0x30);  // add edx, '0'
+        e_.b(0x52);                          // push rdx
+        e_.b(0xFF); e_.b(0xC1);              // inc ecx
+        e_.b(0x48); e_.b(0x85); e_.b(0xC0);  // test rax, rax
+        {
+            int rel = loop - static_cast<int>(e_.pos() + 2);
+            e_.b(0x75); e_.b(static_cast<uint8_t>(rel));
+        }
+
+        int pop_loop = static_cast<int>(e_.pos());
+        e_.b(0x5A);                          // pop rdx
+        e_.b(0x88); e_.b(0x16);              // mov [rsi], dl
+        e_.b(0x48); e_.b(0xFF); e_.b(0xC6);  // inc rsi
+        e_.b(0xFF); e_.b(0xC9);              // dec ecx
+        {
+            int rel = pop_loop - static_cast<int>(e_.pos() + 2);
+            e_.b(0x75); e_.b(static_cast<uint8_t>(rel));
+        }
+
+        e_.b(0xC6); e_.b(0x06); e_.b(0x0D);              // mov byte [rsi], CR
+        e_.b(0xC6); e_.b(0x46); e_.b(0x01); e_.b(0x0A);  // mov byte [rsi+1], LF
+        e_.b(0x48); e_.b(0x83); e_.b(0xC6); e_.b(0x02);  // add rsi, 2
+
+        e_.b(0x48); e_.b(0x89); e_.b(0xE2);              // mov rdx, rsp
+        e_.b(0x48); e_.b(0x83); e_.b(0xC2); e_.b(0x3C);  // add rdx, 60
+        const int l_no_sign = new_label();
+        e_.b(0x45); e_.b(0x85); e_.b(0xF6);              // test r14d, r14d
+        jump_to(e_.jcc(0x84), l_no_sign);                 // je
+        e_.b(0x48); e_.b(0xFF); e_.b(0xCA);              // dec rdx
+        e_.b(0xC6); e_.b(0x02); e_.b(0x2D);              // mov byte [rdx], '-'
+        place(l_no_sign);
+
+        e_.b(0x49); e_.b(0x89); e_.b(0xF0);              // mov r8, rsi
+        e_.b(0x49); e_.b(0x29); e_.b(0xD0);              // sub r8, rdx
+        e_.b(0x48); e_.b(0xA1); e_.b64(stdout_slot_);    // mov rax, [stdout_slot]
+        e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // mov rcx, rax
+        e_.b(0x4C); e_.b(0x8D); e_.b(0x4C); e_.b(0x24); e_.b(0x28);  // lea r9, [rsp+40]
+        e_.b(0x48); e_.b(0xC7); e_.b(0x44); e_.b(0x24); e_.b(0x20); e_.b32(0);
+        e_.b(0x48); e_.b(0xA1); e_.b64(writefile_slot_); // mov rax, [writefile_slot]
+        e_.b(0xFF); e_.b(0xD0);                          // call rax
+
+        e_.b(0x4C); e_.b(0x89); e_.b(0xEC);              // mov rsp, r13
+        e_.b(0x41); e_.b(0x59); e_.b(0x41); e_.b(0x58);  // pop r9, r8
+        e_.b(0x5F); e_.b(0x5A); e_.b(0x59); e_.b(0x58);  // pop rdi, rdx, rcx, rax
+        e_.b(0x9D);                                      // popfq
+    }
+
+    // ---- statements ----
+    void gen_stmt(const Stmt* s) {
+        if (auto* let = dynamic_cast<const LetStmt*>(s)) {
+            gen_expr(let->init.get(), kTempBase);
+            if (cur_->global_context) {
+                uint64_t addr = alloc_global();
+                globals_[let->name] = addr;
+                e_.mov_imm64(11, addr);
+                e_.b(0x49); e_.b(0x89); e_.b(0x03);      // mov [r11], rax
+            } else {
+                int slot = declare_local(let->name);
+                store_rax_at(slot_offset(slot));
+            }
+            return;
+        }
+        if (auto* p = dynamic_cast<const PrintStmt*>(s)) {
+            gen_expr(p->value.get(), kTempBase);
+            emit_print_rax();
+            return;
+        }
+        if (auto* es = dynamic_cast<const ExprStmt*>(s)) {
+            gen_expr(es->expr.get(), kTempBase);
+            return;
+        }
+        if (auto* i = dynamic_cast<const IfStmt*>(s)) {
+            const int l_else = new_label();
+            const int l_end = new_label();
+            gen_expr(i->cond.get(), kTempBase);
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);          // test rax, rax
+            jump_to(e_.jcc(0x84), l_else);                // je else
+            for (const auto& st : i->then_body) gen_stmt(st.get());
+            jump_to(e_.jmp(), l_end);
+            place(l_else);
+            for (const auto& st : i->else_body) gen_stmt(st.get());
+            place(l_end);
+            return;
+        }
+        if (auto* w = dynamic_cast<const WhileStmt*>(s)) {
+            const int l_loop = new_label();
+            const int l_end = new_label();
+            place(l_loop);
+            gen_expr(w->cond.get(), kTempBase);
+            e_.b(0x48); e_.b(0x85); e_.b(0xC0);          // test rax, rax
+            jump_to(e_.jcc(0x84), l_end);                 // je end
+            for (const auto& st : w->body) gen_stmt(st.get());
+            jump_to(e_.jmp(), l_loop);
+            place(l_end);
+            return;
+        }
+        if (auto* r = dynamic_cast<const ReturnStmt*>(s)) {
+            if (r->value) gen_expr(r->value.get(), kTempBase);
+            else { e_.b(0x31); e_.b(0xC0); }              // xor eax, eax
+            jump_to(e_.jmp(), cur_->epilogue);
+            return;
+        }
+        throw Unsupported("unsupported statement in the native backend (strings/arrays/break/"
+                          "continue come next; 'breeze eval' supports them today)");
+    }
+};
+
+}  // namespace
+
+bool cmd_jit(const std::string& path) {
+    Program program;
+    if (!load_program_file(path, program)) return false;
+
+    HMODULE k32 = GetModuleHandleA("kernel32.dll");
+    FARPROC p_writefile = k32 ? GetProcAddress(k32, "WriteFile") : nullptr;
+    HANDLE h_stdout = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!p_writefile || !h_stdout || h_stdout == INVALID_HANDLE_VALUE) {
+        std::cerr << "breeze: cannot resolve WriteFile / stdout handle\n";
+        return false;
+    }
+
+    constexpr size_t kBlock = 1 << 20;
+    uint8_t* mem = static_cast<uint8_t*>(
+        VirtualAlloc(nullptr, kBlock, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!mem) {
+        std::cerr << "breeze: VirtualAlloc failed\n";
+        return false;
+    }
+
+    const uint64_t base = reinterpret_cast<uint64_t>(mem);
+    const uint64_t data_base = base + (kBlock / 2);
+
+    // Two 8-byte cells: console handle and WriteFile entry point.
+    uint64_t* stdout_cell = reinterpret_cast<uint64_t*>(data_base);
+    uint64_t* writefile_cell = reinterpret_cast<uint64_t*>(data_base + 8);
+    *stdout_cell = reinterpret_cast<uint64_t>(h_stdout);
+    *writefile_cell = reinterpret_cast<uint64_t>(p_writefile);
+
+    CodeGen gen(data_base, data_base, data_base + 8);
+    std::vector<uint8_t> code;
+    try {
+        code = gen.compile(program);
+    } catch (const Unsupported& e) {
+        std::cerr << "breeze: jit: " << e.what() << "\n";
+        std::cerr << "        (semantics are defined by 'breeze eval'; this is the native backend's "
+                     "current coverage)\n";
+        VirtualFree(mem, 0, MEM_RELEASE);
+        return false;
+    } catch (const std::exception& e) {
+        std::cerr << "breeze: jit: " << e.what() << "\n";
+        VirtualFree(mem, 0, MEM_RELEASE);
+        return false;
+    }
+
+    std::copy(code.begin(), code.end(), mem);
+
+    // JIT_DUMP=1 dumps the generated machine code for objdump inspection.
+    if (GetEnvironmentVariableA("JIT_DUMP", NULL, 0) != 0) {
+        std::ofstream df(path + ".x64.bin", std::ios::binary);
+        df.write(reinterpret_cast<const char*>(code.data()),
+                 static_cast<std::streamsize>(code.size()));
+    }
+
+    const size_t code_bytes = ((code.size() + 0xFFF) & ~static_cast<size_t>(0xFFF));
+    DWORD old = 0;
+    VirtualProtect(mem, code_bytes, PAGE_EXECUTE_READ, &old);
+
+    using Entry = uint64_t (*)();
+    auto entry = reinterpret_cast<Entry>(mem);
+
+    std::cout << "Igniting Breeze x64 backend...\n";
+    std::cout.flush();
+    uint64_t result = entry();
+    std::cout << "Breeze native result (RAX): " << result << "\n";
+
+    VirtualFree(mem, 0, MEM_RELEASE);
+    return true;
+}
+
+bool cmd_build(const std::string& path) {
+    Program program;
+    if (!load_program_file(path, program)) return false;
+
+    const uint64_t rdata_va = kPeImageBase + kPeRdataRva;
+    const uint64_t stdout_slot = rdata_va;                 // .rdata + 0x000
+    const uint64_t iat_va = rdata_va + 0x440;              // see pe_image.cpp layout
+    const uint64_t getstd_slot = iat_va + 0;               // IAT[0] = GetStdHandle
+    const uint64_t writefile_slot = iat_va + 8;            // IAT[1] = WriteFile
+
+    CodeGen gen(kPeImageBase + kPeGlobalsRva, stdout_slot, writefile_slot, true, getstd_slot);
+    std::vector<uint8_t> code;
+    try {
+        code = gen.compile(program);
+    } catch (const Unsupported& e) {
+        std::cerr << "breeze: build: " << e.what() << "\n";
+        std::cerr << "        (try 'breeze eval' or 'breeze jit' for the current coverage)\n";
+        return false;
+    } catch (const std::exception& e) {
+        std::cerr << "breeze: build: " << e.what() << "\n";
+        return false;
+    }
+
+    PeImage img;
+    if (!build_pe_image(code, img)) {
+        std::cerr << "breeze: build: code too large for a single .text page\n";
+        return false;
+    }
+
+    const std::string out = path.substr(0, path.rfind('.')) + ".exe";
+    std::ofstream f(out, std::ios::binary);
+    if (!f) {
+        std::cerr << "breeze: build: cannot write '" << out << "'\n";
+        return false;
+    }
+    f.write(reinterpret_cast<const char*>(img.bytes.data()),
+            static_cast<std::streamsize>(img.bytes.size()));
+    f.close();
+
+    std::cout << "Built native executable: " << out << "\n";
+    std::cout << "  code " << code.size() << " bytes, image " << img.bytes.size() << " bytes, "
+              << "entry RVA 0x" << std::hex << img.text_rva << std::dec << "\n";
+    return true;
+}

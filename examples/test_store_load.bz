@@ -1,0 +1,7 @@
+; STORE/LOAD 最小用例
+    MOVI R1, 256
+    MOVI R2, 65
+    STORE R2, R1
+    LOAD R3, R1
+    PRINT R3
+    HALT

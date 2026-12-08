@@ -1,0 +1,29 @@
+; atoi.bz —— 演示字符串转数字
+    MOVI R0, str1     ; R0 指向字符串
+    CALL atoi         ; 调用转换函数，结果在 R2
+    PRINT R2          ; 应该打印 12345
+    HALT
+
+; 子程序：把 R0 指向的字符串转成数字，放在 R2
+; 约定：R0 = 字符串指针，R2 = 返回值
+atoi:
+    MOVI R2, 0        ; 结果初始为 0
+atoi_loop:
+    LOAD R1, R0       ; 读字符
+    JZ atoi_done      ; 遇到结尾 0 结束
+    
+    ; R2 = R2 * 10
+    MOVI R3, 10
+    MUL R2, R3
+    
+    ; R2 = R2 + (R1 - '0')
+    MOVI R3, 48       ; '0' 的 ASCII
+    SUB R1, R3        ; R1 现在变成了数值
+    ADD R2, R1
+    
+    INC R0            ; 指针移到下一个字符
+    JMP atoi_loop
+atoi_done:
+    RET
+
+str1: DB "12345"

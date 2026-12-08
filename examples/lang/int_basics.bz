@@ -1,0 +1,27 @@
+// int_basics.bz —— 整数与控制流（原生后端切片 1 的验收用例）
+//   这份文件只使用：整数、算术、比较、if/while、let/赋值、print
+//   因此 eval 与 jit 两种后端都能跑，输出必须逐字节一致。
+fn main() {
+    let sum = 0;
+    let i = 1;
+    while (i <= 100) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    print(sum);          // 5050
+
+    if (sum == 5050) {
+        print(1);
+    } else {
+        print(0);
+    }
+
+    let a = 7;
+    let b = 3;
+    print(a * b - 1);    // 20
+    print(a / b);        // 2
+    print(a % b);        // 1
+    print(a > b);        // 1
+    print(-a);           // -7
+    print(a > b && b > 0); // 1
+}

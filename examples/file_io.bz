@@ -1,0 +1,21 @@
+; file_io.bz —— 测试文件系统调用
+    ; 读文件
+    MOVI R0, 1        ; syscall 1 = read
+    MOVI R1, fname_in ; 文件名指针
+    MOVI R2, 0x2000   ; 内存存放地址
+    SYSCALL
+    PRINT R4          ; 打印读到的字节数
+    MOV R5, R4        ; 保存读取的字节数
+
+    ; 写文件
+    MOVI R0, 2        ; syscall 2 = write
+    MOVI R1, fname_out; 文件名指针
+    MOVI R2, 0x2000   ; 内存地址
+    MOV R3, R5        ; 写入刚刚读取的长度
+    SYSCALL
+    PRINT R4          ; 打印写入的字节数
+
+    HALT
+
+fname_in:  DB "in.txt"
+fname_out: DB "out.txt"

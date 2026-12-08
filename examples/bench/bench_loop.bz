@@ -1,0 +1,19 @@
+; bench_loop.bz —— Flame 原生码基准：6553 万次内层迭代
+;   内层 6 条指令：ADD / INC / CMP / JNZ  + 循环头尾
+;   期望输出：PRINT: R0 = <16 位回绕后的和>
+    MOVI R0, 0          ; sum
+    MOVI R2, 0          ; outer counter
+    MOVI R3, 65535      ; inner limit
+    MOVI R4, 1000       ; outer limit
+outer:
+    MOVI R1, 0          ; inner counter
+inner:
+    ADD R0, R1
+    INC R1
+    CMP R1, R3
+    JNZ inner
+    INC R2
+    CMP R2, R4
+    JNZ outer
+    PRINT R0
+    HALT

@@ -1,0 +1,12 @@
+// hello.bz —— Breeze 源码层第一个程序（v0.5 语法）
+//   运行： breeze eval examples\lang\hello.bz
+fn main() {
+    let who = "Breeze";
+    print("hello, " + who);
+
+    let i = 1;
+    while (i <= 5) {
+        print(i * i);
+        i = i + 1;
+    }
+}

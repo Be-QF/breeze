@@ -1,0 +1,33 @@
+// array.bz —— 数组：字面量、下标读写、len、push、遍历
+fn sum_of(items) {
+    let total = 0;
+    let i = 0;
+    while (i < len(items)) {
+        total = total + items[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() {
+    let a = [10, 20, 30];
+    print(len(a));        // 3
+    print(a[1]);          // 20
+
+    a[1] = 99;
+    print(a[1]);          // 99
+    print(sum_of(a));     // 10 + 99 + 30 = 139
+
+    let b = [];
+    push(b, 7);
+    push(b, 8);
+    push(b, 9);
+    print(len(b));        // 3
+    print(b[2]);          // 9
+    print(sum_of(b));     // 24
+
+    // 数组里可以放字符串和函数
+    let mixed = ["breeze", 42];
+    print(len(mixed));    // 2
+    print(mixed[0]);      // breeze
+}

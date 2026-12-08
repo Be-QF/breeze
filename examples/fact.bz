@@ -1,0 +1,20 @@
+; fact.bz —— 递归阶乘，5! = 120
+; 约定：R0 传参，R2 返回值
+    MOVI R0, 5
+    CALL fact
+    PRINT R2
+    HALT
+
+fact:
+    MOVI R1, 0
+    CMP  R0, R1
+    JZ   base
+    PUSH R0
+    DEC  R0
+    CALL fact
+    POP  R0
+    MUL  R2, R0
+    RET
+base:
+    MOVI R2, 1
+    RET

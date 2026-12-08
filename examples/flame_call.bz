@@ -1,0 +1,20 @@
+; Flame v4 控制流：CALL / RET
+; 期望输出: PRINT: R0 = 17 / PRINT: R0 = 50
+        MOVI R0, 7
+        CALL twice_plus3
+        PRINT R0            ; 7*2+3 = 17
+        MOVI R0, 100
+        CALL minus50
+        PRINT R0            ; 100-50 = 50
+        HALT
+
+twice_plus3:
+        ADD R0, R0
+        MOVI R1, 3
+        ADD R0, R1
+        RET
+
+minus50:
+        MOVI R1, 50
+        SUB R0, R1
+        RET

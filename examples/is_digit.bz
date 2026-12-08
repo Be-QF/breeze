@@ -1,0 +1,42 @@
+; is_digit.bz —— 如果读到数字 (0-9) 打印 'D'，字母打印 'L'，其他打印 '.'
+loop:
+    READCH R0
+    JZ end
+    
+    ; 检查是否 < '0' (48)
+    MOVI R1, 48
+    CMP R0, R1
+    JLT not_digit
+    
+    ; 检查是否 > '9' (57)
+    MOVI R1, 57
+    CMP R0, R1
+    JGT check_letter
+    
+    ; 是数字
+    MOVI R2, 68 ; 'D'
+    PRINTCH R2
+    JMP loop
+
+check_letter:
+    ; 检查是否 < 'A' (65)
+    MOVI R1, 65
+    CMP R0, R1
+    JLT not_digit
+    ; 检查是否 > 'Z' (90)
+    MOVI R1, 90
+    CMP R0, R1
+    JGT not_digit
+    
+    ; 是字母
+    MOVI R2, 76 ; 'L'
+    PRINTCH R2
+    JMP loop
+
+not_digit:
+    MOVI R2, 46 ; '.'
+    PRINTCH R2
+    JMP loop
+
+end:
+    HALT

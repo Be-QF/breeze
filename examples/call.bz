@@ -1,0 +1,12 @@
+; call.bz —— 调用 print_hi 三次
+    CALL print_hi
+    CALL print_hi
+    CALL print_hi
+    HALT
+
+print_hi:
+    MOVI R0, 72    ; 'H'
+    PRINTCH R0
+    MOVI R0, 73    ; 'I'
+    PRINTCH R0
+    RET

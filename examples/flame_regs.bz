@@ -1,0 +1,22 @@
+; Flame R4-R7 寄存器映射验证（R4=ESI R5=EDI R6=R8D R7=R9D）
+; 覆盖: 跨库 ADD/SUB、双 REX 的 CMP、16 位 INC/DEC、MOV、循环回填、PRINT 存活验证
+        MOVI R6, 0        ; 计数器（R8D）
+        MOVI R7, 5        ; 上限（R9D）
+        MOVI R4, 0        ; 累加器（ESI）
+loop:
+        ADD R4, R6        ; R4 += R6（ESI + R8D，跨 REX 边界）
+        INC R6
+        CMP R6, R7        ; R8D vs R9D（双 REX）
+        JZ end
+        JMP loop
+end:
+        PRINT R4          ; 0+1+2+3+4 = 10
+        PRINT R6          ; 5
+        MOVI R5, 100
+        SUB R5, R6        ; 100 - 5 = 95（EDI - R8D）
+        PRINT R5          ; 95
+        DEC R6            ; 4
+        PRINT R6          ; 4
+        MOV R0, R4        ; EAX <- ESI
+        PRINT R0          ; 10
+        HALT

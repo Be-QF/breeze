@@ -1,0 +1,78 @@
+; pseudo_asm.bz —— 模拟汇编器的代码生成阶段
+    MOVI R1, 0x8000   ; R1 = 输出缓冲区指针
+
+    ; 假设我们解析到了 "MOVI" 指令
+    MOVI R0, 0x21     ; 生成 MOVI 操作码
+    STORE R0, R1
+    INC R1
+
+    ; 假设解析到了寄存器 "R0"
+    MOVI R0, 0        ; R0 的编码是 0
+    STORE R0, R1
+    INC R1
+
+    ; 假设解析到了立即数 "5"
+    MOVI R0, 5        ; 数值 5
+    STORE R0, R1
+    INC R1
+    MOVI R0, 0        ; 高 8 位
+    STORE R0, R1
+    INC R1
+
+    ; --- 打印生成的机器码 ---
+    MOVI R1, 0x8000   ; 重置指针
+    MOVI R2, 0x8004   ; 结束指针
+print_hex_loop:
+    CMP R1, R2
+    JZ print_hex_end
+    LOAD R0, R1
+    CALL print_hex    ; 调用打印两位十六进制的子程序
+    MOVI R3, 32       ; 打印空格
+    PRINTCH R3
+    INC R1
+    JMP print_hex_loop
+
+print_hex_end:
+    HALT
+
+; --- 子程序：print_hex ---
+; 输入 R0 = 待打印的 8 位数值
+print_hex:
+    PUSH R0
+    PUSH R1
+    PUSH R2
+    MOV R2, R0        ; 保存原值到 R2
+
+    ; 打印高 4 位
+    MOV R0, R2
+    MOVI R1, 4
+    SHR R0, R1
+    CALL print_digit
+
+    ; 打印低 4 位
+    MOV R0, R2
+    MOVI R1, 0x0F
+    AND R0, R1
+    CALL print_digit
+
+    POP R2
+    POP R1
+    POP R0
+    RET
+
+; --- 子程序：print_digit ---
+; 输入 R0 = 0-15 的数值
+print_digit:
+    MOVI R1, 10
+    CMP R0, R1
+    JLT is_number
+    ; 是 A-F
+    MOVI R1, 55       ; 'A' - 10 = 55
+    ADD R0, R1
+    PRINTCH R0
+    RET
+is_number:
+    MOVI R1, 48       ; '0' = 48
+    ADD R0, R1
+    PRINTCH R0
+    RET

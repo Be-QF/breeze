@@ -1,0 +1,10 @@
+; SHR/SHL minimal test
+    MOVI R0, 33
+    MOVI R1, 4
+    SHR R0, R1
+    PRINT R0
+    MOVI R2, 3
+    MOVI R3, 2
+    SHL R2, R3
+    PRINT R2
+    HALT

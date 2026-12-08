@@ -1,0 +1,12 @@
+// bench_lang.bz —— 源码层基准：1000 万次整数累加
+//   jit 后端直接编译成 x86-64 机器码执行
+fn main() {
+    let sum = 0;
+    let i = 0;
+    let limit = 10000000;
+    while (i < limit) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    print(sum);
+}

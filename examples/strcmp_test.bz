@@ -1,0 +1,48 @@
+; strcmp_test.bz —— 测试字符串比较函数
+    MOVI R0, str1
+    MOVI R1, str2
+    CALL strcmp
+    PRINT R2        ; 应该输出 1 (因为 "MOV" == "MOV")
+
+    MOVI R0, str1
+    MOVI R1, str3
+    CALL strcmp
+    PRINT R2        ; 应该输出 0 (因为 "MOV" != "ADD")
+    
+    HALT
+
+; --- 子程序：strcmp ---
+; R0 = 字符串1指针
+; R1 = 字符串2指针
+; 返回: R2 = 1 (相等), 0 (不相等)
+strcmp:
+    PUSH R0
+    PUSH R1
+strcmp_loop:
+    LOAD R3, R0     ; 读第一个字符串的字符
+    LOAD R4, R1     ; 读第二个字符串的字符
+    CMP R3, R4
+    JNZ strcmp_not_equal ; 只要有一个字符不同，直接跳出
+
+    ; 字符相同，检查是不是到了字符串末尾 (0)
+    MOVI R5, 0
+    CMP R3, R5
+    JZ strcmp_equal      ; 同时遇到 0，说明完全相等
+
+    INC R0
+    INC R1
+    JMP strcmp_loop
+
+strcmp_not_equal:
+    MOVI R2, 0
+    JMP strcmp_end
+strcmp_equal:
+    MOVI R2, 1
+strcmp_end:
+    POP R1
+    POP R0
+    RET
+
+str1: DB "MOV"
+str2: DB "MOV"
+str3: DB "ADD"

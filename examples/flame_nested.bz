@@ -1,0 +1,16 @@
+; Flame v4 深调用 + 每层 PRINT：验证动态栈对齐与 R12 栈锚点
+; 期望输出: 8,7,6,5,4,3,2,1,0 各一行，最后 PRINT: R0 = 0
+        MOVI R0, 8
+        CALL down
+        PRINT R0
+        HALT
+
+down:                       ; 每层先打印当前深度，再递归下一层
+        PRINT R0
+        MOVI R1, 0
+        CMP R0, R1
+        JZ down_done
+        DEC R0
+        CALL down
+down_done:
+        RET

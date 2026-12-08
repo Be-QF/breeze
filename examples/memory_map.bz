@@ -1,0 +1,37 @@
+; memory_map.bz —— 直接在内存里画字符
+    MOVI R1, 0x2000   ; 假装 0x2000 是屏幕显存
+    MOVI R0, 0        ; 计数器
+    
+loop:
+    ; 如果 R0 达到 10，退出
+    MOVI R2, 10
+    CMP R0, R2
+    JZ done
+    
+    ; 在显存里写入字符 '*' (42)
+    MOVI R3, 42
+    STORE R3, R1      ; 把星星写进内存
+    
+    INC R1            ; 显存指针+1
+    INC R0            ; 计数器+1
+    JMP loop
+    
+done:
+    ; 把显存里的内容“渲染”到屏幕（打印出来）
+    MOVI R1, 0x2000
+    MOVI R0, 0
+print_loop:
+    MOVI R2, 10
+    CMP R0, R2
+    JZ print_done
+    
+    LOAD R3, R1
+    PRINTCH R3
+    INC R1
+    INC R0
+    JMP print_loop
+
+print_done:
+    MOVI R0, 10
+    PRINTCH R0
+    HALT

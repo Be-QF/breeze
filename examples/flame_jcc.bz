@@ -1,0 +1,41 @@
+; Flame v4 条件跳转全覆盖：JZ / JNZ / JLT / JGT / JLE / JGE
+; 期望输出: PRINT: R0 = 3 / PRINT: R1 = 9
+        MOVI R0, 5
+        MOVI R1, 5
+        CMP R0, R1
+        JZ eq               ; 相等 → 跳过干扰块
+        MOVI R2, 111
+        PRINT R2
+eq:
+        MOVI R0, 3
+        MOVI R1, 9
+        CMP R0, R1
+        JLT lt              ; 3 < 9 → 跳
+        MOVI R2, 222
+        PRINT R2
+lt:
+        MOVI R3, 9
+        MOVI R4, 3
+        CMP R3, R4
+        JGT gt              ; 9 > 3 → 跳
+        MOVI R2, 333
+        PRINT R2
+gt:
+        CMP R1, R3
+        JLE le              ; 9 <= 9 → 跳（zf）
+        MOVI R2, 444
+        PRINT R2
+le:
+        CMP R1, R0
+        JGE ge              ; 9 >= 3 → 跳（!cf）
+        MOVI R2, 555
+        PRINT R2
+ge:
+        CMP R0, R1
+        JNZ nz              ; 3 != 9 → 跳
+        MOVI R2, 666
+        PRINT R2
+nz:
+        PRINT R0
+        PRINT R1
+        HALT

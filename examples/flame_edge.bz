@@ -1,0 +1,7 @@
+; PRINT 边界值：0 与 65535
+; 期望输出: PRINT: R0 = 0 / R0 = 65535
+        MOVI R0, 0
+        PRINT R0
+        MOVI R0, 65535
+        PRINT R0
+        HALT

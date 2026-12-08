@@ -1,0 +1,21 @@
+; array.bz —— 测试 16 位内存数组操作
+    MOVI R0, 0x1000  ; 数组基址
+    MOVI R1, 10
+    STORE R1, R0     ; mem[0x1000] = 10
+    INC R0
+    MOVI R1, 20
+    STORE R1, R0     ; mem[0x1001] = 20
+    INC R0
+    MOVI R1, 30
+    STORE R1, R0     ; mem[0x1002] = 30
+    
+    MOVI R0, 0x1000
+    LOAD R1, R0
+    PRINT R1
+    INC R0
+    LOAD R1, R0
+    PRINT R1
+    INC R0
+    LOAD R1, R0
+    PRINT R1
+    HALT

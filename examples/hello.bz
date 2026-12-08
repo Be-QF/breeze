@@ -1,0 +1,6 @@
+; hello.bz —— 输出 "HI"
+    MOVI R0, 72   ; 'H'
+    PRINTCH R0
+    MOVI R0, 73   ; 'I'
+    PRINTCH R0
+    HALT

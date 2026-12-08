@@ -1,0 +1,9 @@
+; Flame 纯机器码 PRINT 验证（§7.5）
+; 期望输出: PRINT: R0 = 30 / PRINT: R0 = 10
+        MOVI R0, 10
+        MOVI R1, 20
+        ADD R0, R1
+        PRINT R0
+        SUB R0, R1
+        PRINT R0
+        HALT

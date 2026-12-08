@@ -1,0 +1,26 @@
+; compare.bz —— 比较 R0 和 R1，输出大于、小于或等于
+    MOVI R0, 15
+    MOVI R1, 20
+    CMP R0, R1
+    JLT is_less     ; 如果 R0 < R1
+    JGT is_greater  ; 如果 R0 > R1
+    JZ is_equal     ; 如果 R0 == R1
+
+is_less:
+    PRINTCH R0
+    MOVI R2, 60     ; '<'
+    PRINTCH R2
+    JMP end
+
+is_greater:
+    MOVI R2, 62     ; '>'
+    PRINTCH R2
+    JMP end
+
+is_equal:
+    MOVI R2, 61     ; '='
+    PRINTCH R2
+    JMP end
+
+end:
+    HALT

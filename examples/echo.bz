@@ -1,0 +1,13 @@
+; echo.bz —— 读一行，原样输出，回车结束
+loop:
+    READCH R0
+    JZ done          ; EOF
+    MOVI R1, 10      ; '\n'
+    CMP  R0, R1
+    JZ done          ; 回车
+    PRINTCH R0
+    JMP loop
+done:
+    MOVI R0, 10
+    PRINTCH R0
+    HALT

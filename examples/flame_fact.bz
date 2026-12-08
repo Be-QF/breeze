@@ -1,0 +1,34 @@
+; Flame v4 递归：fact(5) = 120
+; 依赖 CALL/RET 递归 + 16 位 PUSH/POP 保存 n（与 VM 的 2 字节栈槽一致）
+; 期望输出: PRINT: R0 = 120
+        MOVI R0, 5
+        CALL fact
+        PRINT R0
+        HALT
+
+fact:                       ; R0 = n → R0 = n!
+        MOVI R1, 1
+        CMP R0, R1
+        JLE base            ; n <= 1 → 1
+        PUSH R0             ; 保存 n
+        DEC R0
+        CALL fact           ; R0 = (n-1)!
+        POP R1              ; R1 = n
+        CALL mul            ; R0 = R0 * R1
+        RET
+base:
+        MOVI R0, 1
+        RET
+
+mul:                        ; R0 *= R1（用加法循环；破坏 R2/R3/R4）
+        MOVI R2, 0
+        MOVI R4, 0
+mul_loop:
+        CMP R1, R4
+        JZ mul_done
+        ADD R2, R0
+        DEC R1
+        JMP mul_loop
+mul_done:
+        MOV R0, R2
+        RET

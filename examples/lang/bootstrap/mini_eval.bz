@@ -1,0 +1,182 @@
+// mini_eval.bz —— 用 Breeze 写的 Breeze 前端（自举 stage-1）
+//
+// 它本身是 Breeze 源码，由 C++ 实现的 `breeze eval` 执行（stage-0 宿主）。
+// 它读入一个 Breeze 源文件子集（只含 print(<整数表达式>);），
+// 自己完成 词法 → 递归下降语法分析 → 求值，并打印结果。
+//
+// 这就是自举的第一级：Breeze 程序处理 Breeze 源码。
+// 运行： breeze eval examples\lang\bootstrap\mini_eval.bz
+//
+// 全局状态：源文本 + 读指针
+let g_src = "";
+let g_pos = 0;
+
+fn at_end() {
+    return g_pos >= len(g_src);
+}
+
+fn peek_at(i) {
+    if (i < 0 || i >= len(g_src)) {
+        return -1;
+    }
+    return g_src[i];
+}
+
+fn peek() {
+    return peek_at(g_pos);
+}
+
+fn bump() {
+    g_pos = g_pos + 1;
+    return 0;
+}
+
+fn is_digit(c) {
+    return c >= 48 && c <= 57;
+}
+
+fn is_space(c) {
+    return c == 32 || c == 10 || c == 13 || c == 9;
+}
+
+// 跳过空白与 // 行注释；单个 '/' 留给除法分支
+fn skip_spaces() {
+    while (true) {
+        let c = peek();
+        if (is_space(c)) {
+            bump();
+        } else if (c == 47 && peek_at(g_pos + 1) == 47) {
+            // Breeze 没有 break，用标志位退出内层循环
+            let done = 0;
+            while (done == 0) {
+                if (at_end() || peek() == 10) {
+                    done = 1;
+                } else {
+                    bump();
+                }
+            }
+        } else {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+fn match_word(w) {
+    let n = len(w);
+    let i = 0;
+    while (i < n) {
+        if (peek_at(g_pos + i) != w[i]) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    g_pos = g_pos + n;
+    return 1;
+}
+
+fn parse_number() {
+    let v = 0;
+    while (true) {
+        let c = peek();
+        if (is_digit(c)) {
+            v = v * 10 + (c - 48);
+            bump();
+        } else {
+            return v;
+        }
+    }
+    return v;
+}
+
+// expr := term (('+' | '-') term)*
+fn parse_expr() {
+    let v = parse_term();
+    while (true) {
+        skip_spaces();
+        let c = peek();
+        if (c == 43) {
+            bump();
+            v = v + parse_term();
+        } else if (c == 45) {
+            bump();
+            v = v - parse_term();
+        } else {
+            return v;
+        }
+    }
+    return v;
+}
+
+// term := factor (('*' | '/') factor)*
+fn parse_term() {
+    let v = parse_factor();
+    while (true) {
+        skip_spaces();
+        let c = peek();
+        if (c == 42) {
+            bump();
+            v = v * parse_factor();
+        } else if (c == 47) {
+            bump();
+            let d = parse_factor();
+            if (d == 0) {
+                return 0;
+            }
+            v = v / d;
+        } else {
+            return v;
+        }
+    }
+    return v;
+}
+
+// factor := NUMBER | '(' expr ')' | '-' factor
+fn parse_factor() {
+    skip_spaces();
+    let c = peek();
+    if (c == 40) {
+        bump();
+        let v = parse_expr();
+        skip_spaces();
+        if (peek() == 41) {
+            bump();
+        }
+        return v;
+    }
+    if (c == 45) {
+        bump();
+        return 0 - parse_factor();
+    }
+    return parse_number();
+}
+
+fn main() {
+    g_src = read_file("examples/lang/bootstrap/input_expr.bz");
+    print("mini_eval (stage-1, written in Breeze)");
+    while (true) {
+        skip_spaces();
+        if (at_end()) {
+            return 0;
+        }
+        if (match_word("print") == 0) {
+            print("error: expected print");
+            return 1;
+        }
+        skip_spaces();
+        if (peek() == 40) {
+            bump();
+        }
+        let v = parse_expr();
+        skip_spaces();
+        if (peek() == 41) {
+            bump();
+        }
+        skip_spaces();
+        if (peek() == 59) {
+            bump();
+        }
+        print(v);
+    }
+    return 0;
+}
