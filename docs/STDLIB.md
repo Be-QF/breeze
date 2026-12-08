@@ -15,7 +15,7 @@
 | `str` | `str(v) -> str` | 任意值转显示字符串 | ✅ | ✅（整数） |
 | `upper` | `upper(s) -> str` | 大写 | ✅ | ✅ |
 | `lower` | `lower(s) -> str` | 小写 | ✅ | ✅ |
-| `substr` | `substr(s, start, len) -> str` | 子串，越界自动截断 | ✅ | ❌ |
+| `substr` | `substr(s, start, len) -> str` | 子串，两端自动截断 | ✅ | ✅ |
 | `find` | `find(s, sub) -> i64` | 首次出现位置，找不到返回 `-1` | ✅ | ❌ |
 | `to_int` | `to_int(s) -> i64` | 十进制解析，非法输入报错 | ✅ | ❌ |
 | 索引 | `s[i] -> i64` | 第 i 个字节的码值，越界报错 | ✅ | ✅ |

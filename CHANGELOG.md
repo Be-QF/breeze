@@ -3,6 +3,21 @@
 All notable changes to Breeze are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
 
+## [0.7.9] — 2026-12-08
+
+`substr` compiles natively.
+
+### Added
+
+- `substr(s, start, count)` in the native backend: both ends are clamped with
+  `cmp`/`cmov`, the result is a pointer into the original string plus a length
+- `examples/lang/strsub.bz` golden, covering normal, over-long, out-of-range and
+  negative starts
+
+### Tests
+
+lang 20, jit 14, build 14, flame 28, bootstrap PASS
+
 ## [0.7.8] — 2026-12-08
 
 `upper` / `lower` compile natively.

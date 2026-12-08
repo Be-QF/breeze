@@ -540,6 +540,38 @@ private:
             place(l_done);
             return;
         }
+        // substr(s, start, count): pure arithmetic, clamping both ends
+        if (c->callee == "substr" && c->args.size() == 3) {
+            gen_str_expr(c->args[0].get(), temp);            // rax = ptr, rdx = len
+            store_rax_at(slot_offset(temp));                 // ptr
+            store_reg_at(2, slot_offset(temp + 1));          // len
+
+            gen_expr(c->args[1].get(), temp + 2);            // rax = start
+            e_.b(0x48); e_.b(0x89); e_.b(0xC1);              // mov rcx, rax
+            e_.b(0x48); e_.b(0x83); e_.b(0xF9); e_.b(0x00);  // cmp rcx, 0
+            e_.b(0x48); e_.b(0xC7); e_.b(0xC0); e_.b32(0);   // mov rax, 0
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4C); e_.b(0xC8);  // cmovl rcx, rax   (start >= 0)
+            load_rax_at(slot_offset(temp + 1));              // rax = len
+            e_.b(0x48); e_.b(0x39); e_.b(0xC1);              // cmp rcx, rax
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4F); e_.b(0xC8);  // cmovg rcx, rax   (start <= len)
+            store_reg_at(1, slot_offset(temp + 2));          // start
+
+            gen_expr(c->args[2].get(), temp + 3);            // rax = count
+            e_.b(0x48); e_.b(0x89); e_.b(0xC2);              // mov rdx, rax
+            e_.b(0x48); e_.b(0x83); e_.b(0xFA); e_.b(0x00);  // cmp rdx, 0
+            e_.b(0x48); e_.b(0xC7); e_.b(0xC0); e_.b32(0);   // mov rax, 0
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4C); e_.b(0xD0);  // cmovl rdx, rax   (count >= 0)
+            load_reg_at(1, slot_offset(temp + 2));           // rcx = start
+            load_rax_at(slot_offset(temp + 1));              // rax = len
+            e_.b(0x48); e_.b(0x29); e_.b(0xC8);              // sub rax, rcx     (len - start)
+            e_.b(0x48); e_.b(0x39); e_.b(0xC2);              // cmp rdx, rax
+            e_.b(0x48); e_.b(0x0F); e_.b(0x4F); e_.b(0xD0);  // cmovg rdx, rax   (count <= len-start)
+
+            load_rax_at(slot_offset(temp));                  // rax = ptr
+            e_.b(0x48); e_.b(0x01); e_.b(0xC8);              // add rax, rcx     (ptr + start)
+            return;
+        }
+
         // upper(s) / lower(s): copy into the heap, shifting ASCII case in place
         if ((c->callee == "upper" || c->callee == "lower") && c->args.size() == 1) {
             gen_str_expr(c->args[0].get(), temp);            // rax = src ptr, rdx = len
@@ -826,6 +858,7 @@ private:
             return false;
         }
         if (auto* c = dynamic_cast<const Call*>(e)) {
+            if (c->callee == "substr") return c->args.size() == 3;
             if (c->args.size() != 1) return false;
             return c->callee == "str" || c->callee == "upper" || c->callee == "lower";
         }
@@ -857,6 +890,7 @@ private:
             if (b->op == BinOp::Add) { gen_concat(b, temp); return; }
         }
         if (auto* c = dynamic_cast<const Call*>(e)) {
+            if (c->callee == "substr" && c->args.size() == 3) { gen_call(c, temp); return; }
             if (c->args.size() == 1 &&
                 (c->callee == "str" || c->callee == "upper" || c->callee == "lower")) {
                 gen_call(c, temp);

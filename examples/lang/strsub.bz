@@ -1,0 +1,10 @@
+// strsub.bz —— substr：正常、越界、负数
+fn main() {
+    let s = "breeze language";
+    print(substr(s, 0, 6));     // breeze
+    print(substr(s, 7, 8));     // language
+    print(substr(s, 7, 999));   // language
+    print(substr(s, 999, 3));   // (empty)
+    print(substr(s, 0 - 5, 5)); // breeze
+    print("[" + substr(s, 3, 3) + "]"); // [eze]
+}
