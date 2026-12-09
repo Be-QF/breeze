@@ -9,6 +9,17 @@ Breeze 是一门从零写起的小型语言：源码前端、字节码虚拟机�
 
 ---
 
+## 自带 IDE
+
+不想敲命令行？reeze_ide.exe 是一个 500 KB 的单文件编辑器：语法高亮、F5 直接运行、输出在下方。
+
+![Breeze IDE](docs/ide-screenshot.png)
+
+`powershell
+.\tools\build_ide.ps1      # 构建 IDE（和 breeze.exe 放同一目录）
+.\breeze\breeze_ide.exe
+`
+
 ## 30 秒上手
 
 ```powershell
