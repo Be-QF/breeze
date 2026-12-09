@@ -12,7 +12,7 @@ $gpp = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Fi
 if (-not $gpp) { throw "找不到 g++" }
 
 $out = Join-Path $root 'breeze\breeze_ide.exe'
-& $gpp -std=c++17 -O2 -static -mwindows -I (Join-Path $root 'include') `
+& $gpp -std=c++17 -O2 -static -mwindows -municode -I (Join-Path $root 'include') `
     (Join-Path $root 'src\ide_main.cpp') -o $out -lcomdlg32
 if ($LASTEXITCODE -ne 0) { throw "编译失败" }
 
