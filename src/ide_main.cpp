@@ -16,6 +16,7 @@
 #include <commdlg.h>
 #include <richedit.h>
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -87,8 +88,7 @@ static void SetStatus(const std::wstring& s) { SetWindowTextW(g_status, s.c_str(
 // ---------------- syntax highlighting ----------------
 static void ColourRange(long a, long b, COLORREF colour) {
     if (b <= a) return;
-    CHARRANGE r{a, b};
-    SendMessageW(g_edit, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&r));
+    SendMessageW(g_edit, EM_SETSEL, static_cast<WPARAM>(a), static_cast<LPARAM>(b));
     CHARFORMAT2W cf{};
     cf.cbSize = sizeof(cf);
     cf.dwMask = CFM_COLOR;
@@ -110,7 +110,14 @@ static void Highlight() {
     SendMessageW(g_edit, EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&sel));
     SendMessageW(g_edit, WM_SETREDRAW, FALSE, 0);
 
-    const std::wstring text = GetText(g_edit);
+    // RichEdit counts a line break as ONE character (\r), while GetWindowTextW
+    // returns \r\n (two). Strip the \r so string indices match character positions.
+    const std::wstring raw = GetText(g_edit);
+    std::wstring text;
+    text.reserve(raw.size());
+    for (wchar_t c : raw) {
+        if (c != L'\r') text += c;
+    }
     const long n = static_cast<long>(text.size());
     ColourRange(0, n, kPlain);
 
@@ -161,8 +168,11 @@ static void Highlight() {
             long j = i;
             while (j < n && IsWordChar(text[static_cast<size_t>(j)])) ++j;
             const std::wstring w = text.substr(static_cast<size_t>(i), static_cast<size_t>(j - i));
-            if (In(w, kControlKw)) ColourRange(i, j, kControl);
-            else if (In(w, kBuiltinKw)) ColourRange(i, j, kBuiltin);
+            if (In(w, kControlKw)) {
+                ColourRange(i, j, kControl);
+            } else if (In(w, kBuiltinKw)) {
+                ColourRange(i, j, kBuiltin);
+            }
             i = j;
             continue;
         }
