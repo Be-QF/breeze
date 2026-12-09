@@ -1,0 +1,15 @@
+// strarray.bz —— 字符串数组（自举符号表的基础）
+fn main() {
+    let words = ["alpha", "beta", "gamma"];
+    print(len(words));        // 3
+    print(words[0]);          // alpha
+    print(words[2]);          // gamma
+    print(upper(words[1]));   // BETA
+    print("say " + words[0]); // say alpha
+
+    let i = 0;
+    while (i < len(words)) {
+        print(words[i]);
+        i = i + 1;
+    }
+}
