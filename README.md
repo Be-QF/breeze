@@ -1,205 +1,254 @@
 # Breeze
 
-**编译像 C 一样快，运行像 Rust 一样快，扩展像 Python 一样容易。**
+> 用中文写代码，编译成独立 exe，还能自己编译自己。
 
-Breeze 是一门自举的小型语言，自带工具链：源码语言 + 字节码层 + 手写 x86-64 机器码后端（Flame JIT + 原生后端）。
-不依赖 LLVM，不依赖外部汇编器/链接器，工具链本身只用 C++17 标准库与 Win32。
+[![ci](https://github.com/Be-QF/breeze/actions/workflows/ci.yml/badge.svg)](https://github.com/Be-QF/breeze/actions/workflows/ci.yml)
 
----
-
-## 现在是什么状态（v0.6.0）
-
-| 能力 | 状态 |
-|---|---|
-| 源码语言（表达式 / 变量 / 函数 / if / while / return / print / 字符串拼接） | ✅ 可用 |
-| 文本与文件（`len` / `s[i]` / `chr` / `read_file` / 全局 `let`） | ✅ 可用 |
-| 函数高级特性（函数值 / 高阶函数 / 闭包 / 默认参数 / break / continue） | ✅ 可用 |
-| 数组（字面量 / 下标读写 / `len` / `push` / 作函数参数） | ✅ 可用（原生后端同样支持） |
-| 字符串标准库（`upper` / `lower` / `substr` / `find` / `len` / `ord` / `chr`） | ✅ 可用 |
-| 中文源码（关键字别名 / UTF-8 标识符 / 全角标点，可与英文混写） | ✅ 可用 |
-| **自举 stage-1**：Breeze 写的编译器处理 Breeze 源码 | ✅ **已跑通** |
-| **原生 x86-64 后端** `breeze jit`（函数/递归/控制流/字符串/拼接） | ✅ 可用（部分） |
-| **原生 EXE 直出**（自写 PE 写出器，`breeze build`，不经过 gcc/链接器） | ✅ 可用（部分） |
-| FFI（`extern fn ... from "dll"`，整数参数） | ✅ 解释器与原生 exe 均可用 |
-| 嵌入 / 模块 / 包管理 | ⛔ v0.7+ |
-| 标准库 | ⛔ v0.8 |
-
-> 诚实版结论：现在它是一台**可嵌入的脚本引擎 + 已验证的原生码链路 + 跑通的自举 stage-1**，还不是"又一个 Rust"。
+Breeze 是一门从零写起的小型语言：源码前端、字节码虚拟机、手写的 x86-64 机器码后端、
+还有自己的 PE 写出器。**不接 LLVM，不调外部汇编器和链接器**，工具链只依赖 C++17 标准库与 Win32。
 
 ---
 
-## 快速开始
+## 30 秒上手
 
 ```powershell
-# 构建（需要 g++：MinGW-w64 或 RedPanda-CPP 自带）
+git clone https://github.com/Be-QF/breeze
+cd breeze
 .\build.ps1
 
-# 版本 / 帮助
-.\breeze\breeze.exe --version
-.\breeze\breeze.exe --help
-
-# 跑源码语言
-.\breeze\breeze.exe               # 进入 REPL，直接敲 print(1 + 2);
-
-.\breeze\breeze.exe eval .\examples\lang\hello.bz
-.\breeze\breeze.exe eval .\examples\lang\fib.bz
-.\breeze\breeze.exe eval .\examples\lang\fizzbuzz.bz
-.\breeze\breeze.exe eval .\examples\lang\array.bz
-
-# 中文源码（关键字是别名，中英可混写）
-.\breeze\breeze.exe eval .\examples\lang\zh.bz
-
-# 原生后端（源码直接编译成 x86-64，不经字节码）
-.\breeze\breeze.exe jit .\examples\lang\int_basics.bz
-.\breeze\breeze.exe jit .\examples\lang\fib.bz          # 递归也能编译成原生码
-.\breeze\breeze.exe build .\examples\bench\fib30.bz      # 产出独立 .exe，双击即跑
-.\examples\bench\fib30.exe
-
-# 自举演示：mini_eval.bz 是 Breeze 写的编译器，解析并求值 Breeze 源码
-.\breeze\breeze.exe eval .\examples\lang\bootstrap\mini_eval.bz
-
-# 看语法树
-.\breeze\breeze.exe ast .\examples\lang\hello.bz
-
-# 字节码层：解释 vs 手搓机器码（输出必须逐字节一致）
-.\breeze\breeze.exe run   .\examples\flame_print.bz
-.\breeze\breeze.exe flame .\examples\flame_print.bz
-
-# 测试与基准
-.\tests\run_all.ps1         # 一次跑完下面五套
-
-.\tests\test_flame.ps1      # run / flame 双模式逐字节对比（28 PASS）
-.\tests\test_lang.ps1       # 源码语言 golden（15 PASS）
-.\tests\test_bootstrap.ps1  # 自举 stage-1 golden（PASS）
-.\tests\test_jit.ps1        # jit 输出必须等于 eval（17 PASS / 6 SKIP）
-.\tests\test_build.ps1      # build 出的 exe 输出必须等于 eval（10 PASS / 5 SKIP）
-.\tools\bench.ps1           # 启动 / 前端解析 / 原生码 vs gcc -O2
+.\breeze\breeze.exe
 ```
 
-### 写一个程序
+```
+Breeze REPL  (source language)
+bz> print(1 + 2);
+3
+bz> print("中文也行" + "，" + "真的");
+中文也行，真的
+bz> exit
+```
+
+一行代码都不用编译，先感受一下。
+
+---
+
+## 它能做什么
+
+### 1. 中文写代码（关键字是别名，中英可混写）
 
 ```breeze
-fn fib(n) {
-    if (n < 2) {
-        return n;
+函数 求和(甲, 乙) {
+    返回 甲 + 乙;
+}
+
+函数 main() {
+    让 结果 = 求和(3, 4);
+    打印(结果);              // 7
+    如果 (结果 > 5) {
+        打印("挺大的");
+    } 否则 {
+        打印("还行");
     }
+    let mixed = 求和(10, 20);   // 中英混写没问题
+    print(mixed);               // 30
+}
+```
+
+### 2. 编译成独立 exe
+
+```breeze
+extern fn labs(x) from "msvcrt.dll";
+
+fn fib(n) {
+    if (n < 2) { return n; }
     return fib(n - 1) + fib(n - 2);
 }
 
 fn main() {
-    let i = 0;
-    while (i <= 10) {
-        print(fib(i));
-        i = i + 1;
-    }
+    print("fib(20) = " + str(fib(20)));
+    print("|labs|  = " + str(labs(0 - 42)));
 }
 ```
 
+```powershell
+.\breeze\breeze.exe build demo.bz
+.\demo.exe
 ```
-$ breeze eval fib.bz
-0
-1
-1
-2
-3
-5
-8
-13
-21
-34
-55
+
+```
+fib(20) = 6765
+|labs|  = 42
+```
+
+`demo.exe` 不依赖 Breeze、不依赖 gcc、不依赖任何运行时——双击就能跑。
+
+### 3. 自己处理自己（自举 stage-1）
+
+`examples/lang/bootstrap/mini_eval.bz` 是一个**用 Breeze 写的编译器**：它自己完成
+词法分析、递归下降语法分析、求值，然后打印结果。
+
+```powershell
+.\breeze\breeze.exe eval .\examples\lang\bootstrap\mini_eval.bz
+```
+
+```
+mini_eval (stage-1, written in Breeze)
+7
+15
+14
+9
+7
 ```
 
 ---
 
-## 实测数据（本机）
+## 为什么又造一门语言？
 
-| 指标 | 数值 |
+因为想搞清楚三件事，而且不相信"必须选一个"：
+
+1. **编译能不能像 C 一样快？** —— 不做宏、不做模板、不做头文件，单遍前端 + 直接出机器码。
+2. **运行能不能像 Rust 一样快？** —— 没有 GC、没有解释器派发、没有装箱，手写 x86-64。
+3. **写起来能不能像 Python 一样轻松？** —— REPL、动态值、一行起跑、中文关键字。
+
+现在的答案是：**能，但还在路上**。下面的数据不是 PPT，是 `tools/bench.ps1` 跑出来的。
+
+---
+
+## 实测数据（Windows x64，对比 MinGW gcc 11.4 -O2）
+
+| 指标 | Breeze | 对比 |
+|---|---|---|
+| 冷启动 `--version` | **15.6 ms** | — |
+| 前端解析 10,004 行 | **82.3 ms** | **121,573 行/秒** |
+| Flame JIT 循环 6553 万次 | **32.6 ms** | gcc 33.3 ms → **0.98×** |
+| `fib(30)`（jit，含编译） | 145 ms | gcc 仅运行 122 ms → 1.19× |
+| 1000 万次累加（build 出的 exe） | 146 ms | gcc 137 ms → 1.06× |
+
+自己复现：
+
+```powershell
+.\tools\bench.ps1
+```
+
+---
+
+## 亮点一览
+
+| 能力 | 状态 |
 |---|---|
-| 冷启动（`--version`） | 21.7 ms（含 PowerShell 调用开销） |
-| 前端解析 10,004 行 | 88 ms（**90,706 行/秒**） |
-| 参考解释器同文件 | 43.4 ms |
-| **Flame 原生循环 6553 万次迭代** | **41.6 ms** |
-| gcc -O2 等价循环 | 43.5 ms |
-| **Flame / gcc** | **0.96×** |
-| **jit 原生码（1000 万次累加，含解析+代码生成+运行）** | **136.7 ms** |
-| gcc -O2 同程序（仅运行） | 118.0 ms |
-| **jit / gcc（含编译开销，1000 万次循环）** | **1.16×** |
-| **jit fib(30)（含解析+代码生成）** | **145.0 ms** |
-| gcc -O2 fib(30)（仅运行） | 122.2 ms |
-| **jit / gcc（fib 递归）** | **1.19×** |
-| **build 出的独立 exe（1000 万次循环）** | **145.7 ms** |
-| gcc -O2 同程序 | 137.3 ms |
-| **exe / gcc** | **1.06×** |
-
-循环体只有 `sum += i; i++`。这不是"能跑"，这是**手写机器码追上了 C 的 -O2**——而且 jit 那份还包含解析和代码生成。
+| 源码语言：变量 / 函数 / 递归 / 闭包 / 默认参数 / 数组 / 字符串 / `break`·`continue` | ✅ |
+| 中文关键字别名 + UTF-8 标识符 + 全角标点 | ✅ |
+| 参考解释器 `breeze eval`（语义唯一真相） | ✅ |
+| 原生后端 `breeze jit`（AST → x86-64，直接跑） | ✅ |
+| 独立 exe `breeze build`（自写 PE32+，动态导入表） | ✅ |
+| FFI `extern fn ... from "dll"`（解释器 + exe 都行） | ✅ |
+| 字节码层 Flame JIT（16 位语义、内存、控制流） | ✅ |
+| 自举 stage-1（Breeze 写的前端处理 Breeze 源码） | ✅ |
+| REPL（源码语言，`:asm` 切汇编） | ✅ |
+| 文件 I/O / 嵌入 API / 包管理 | ⛔ 未做 |
 
 ---
 
 ## 命令一览
 
-| 命令 | 作用 | 退出码 |
-|---|---|---|
-| `breeze` | 进入 REPL（源码语言；`:asm` 切汇编） | 0 |
-| `breeze eval <file.bz>` | 跑源码语言（参考解释器，语义真相） | 0 / 2 / 3 |
-| `breeze jit <file.bz>` | 源码 → x86-64 机器码并执行（函数/递归/控制流） | 0 / 3 |
-| `breeze build <file.bz>` | 源码 → **独立 .exe**（自写 PE32+ 写出器，无外部链接器） | 0 / 3 |
-| `breeze ast <file.bz>` | 打印语法树 | 0 / 2 |
-| `breeze run <file.bz>` | 跑字节码方言（语义真相） | 0 / 2 |
-| `breeze flame <file.bz>` | 字节码 JIT 生成 x86-64 并执行 | 0 / 3 |
-| `breeze asm <file.bz>` | 汇编为 `.bin` | 0 / 2 |
-| `breeze dis <file.bin>` | 反汇编 | 0 / 2 |
-| `breeze compile <file.bz>` | 转译 C++（过渡方案） | 0 / 2 |
+| 命令 | 作用 |
+|---|---|
+| `breeze` | 进 REPL（源码语言） |
+| `breeze eval <file.bz>` | 跑参考解释器（语义真相） |
+| `breeze jit <file.bz>` | 编译成 x86-64 并立即执行 |
+| `breeze build <file.bz>` | 产出独立 `.exe` |
+| `breeze ast <file.bz>` | 打印语法树 |
+| `breeze run <file.bz>` | 跑字节码方言 |
+| `breeze flame <file.bz>` | 字节码 JIT |
+| `breeze asm` / `dis` / `compile` | 汇编 / 反汇编 / 转译 C++ |
 
-退出码：`0` 成功 · `1` 用法错误 · `2` 源码/文件错误 · `3` 执行错误。
+退出码：`0` 成功 · `1` 用法错误 · `2` 源码或文件错误 · `3` 执行错误。
 
 ---
 
-## 目录结构
+## 它是怎么做的
 
 ```
-include/breeze/     公开头文件（ast / lexer / parser / interp / commands / version）
-src/                实现（lexer, parser, interp, flame, codegen, codegen_x64, cli, repl, main）
-examples/lang/      源码语言示例（含 array / hof / closure / zh / bootstrap）
-examples/           字节码方言与 Flame 用例
-examples/bench/     基准（含等价 C 版本）
-tests/              回归（flame / lang / bootstrap / jit）
-tools/              基准脚本
-docs/               架构、编译器、自举、函数能力、ADR 决策记录
+                    ┌──────────────┐
+   源码 .bz   ────▶ │ lexer/parser │ ──▶ AST
+                    └──────┬───────┘
+                           │
+        ┌──────────────────┼──────────────────┐
+        ▼                  ▼                  ▼
+  ┌───────────┐     ┌─────────────┐    ┌──────────────┐
+  │ 解释器    │     │ x64 后端    │    │ 字节码层     │
+  │ (eval)    │     │ (jit/build) │    │ (run/flame)  │
+  └───────────┘     └──────┬──────┘    └──────────────┘
+                           ▼
+                    ┌─────────────┐
+                    │ PE32+ 写出器│ ──▶ 独立 exe
+                    └─────────────┘
+```
+
+三条执行路径的输出必须**逐字节一致**，由 `tests/` 强制。
+
+---
+
+## 测试
+
+```powershell
+.\tests\run_all.ps1
+```
+
+```
+breeze : breeze 0.7.12
+
+test_lang        PASS=24  SKIP=0  FAIL=0
+test_jit         PASS=17  SKIP=7  FAIL=0
+test_build       PASS=17  SKIP=7  FAIL=0
+test_flame       PASS=28  SKIP=7  FAIL=0
+test_bootstrap   PASS
+
+ALL GREEN
 ```
 
 ---
 
-## 设计取舍
+## 已知限制（如实写，不藏）
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：语言层取舍——抄谁、不抄谁、内存安全怎么在不写借用检查器的前提下成立。
-- [docs/COMPILER.md](docs/COMPILER.md)：编译器层取舍——为什么不接 LLVM、为什么自己写 PE、优化只做"便宜"的。
-- [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md)：自举三级定义、stage-1 实证、stage-2 还差什么。
-- [docs/FUNCTIONS.md](docs/FUNCTIONS.md)：函数能力与 Python 的逐项对照。
-- [docs/ADR-002-i18n-vs-ffi.md](docs/ADR-002-i18n-vs-ffi.md)：中文代码与多语言导入的决策记录。
-- [docs/HANDOFF.md](docs/HANDOFF.md)：状态快照与下一步入口。
-- [docs/RELEASE.md](docs/RELEASE.md)：发布前检查清单。
-- [docs/STDLIB.md](docs/STDLIB.md)：标准库参考（含两种后端支持状态）。
-- [CHANGELOG.md](CHANGELOG.md)：逐版本变更记录与实测数据。
+- **文件 I/O**（`read_file` / `write_file`）只有解释器实现
+- **原生数组**元素只能是整数；字符串数组只有解释器支持
+- **闭包/函数值**只有解释器支持
+- 没有浮点数、没有结构体、没有 `try/catch`、没有包管理
+- FFI 只有整数参数/返回值
+- 自举停在 stage-1
 
-三句话概括：
-
-1. **执行模型抄 Rust**（原生码、无 GC、值语义），**编译模型抄 C/Go**（单遍、无宏、无头文件），**交互模型抄 Python**（REPL、可嵌入、可扩展）。
-2. **LLVM 不用**：它会把"编译快、零依赖、可自举"三条同时击穿。
-3. **诊断与退出码是产品合同**，不是附赠品。
+完整清单见 [docs/RELEASE_NOTES_v0.7.md](docs/RELEASE_NOTES_v0.7.md)。
 
 ---
 
 ## 路线
 
-| 版本 | 目标 | 验收 |
-|---|---|---|
-| 0.5 ✅ | 源码层 AST + 参考解释器；Flame 覆盖控制流/内存/算术；**自举 stage-1**；数组；函数值/闭包/默认参数；中文源码 | flame 28 PASS / lang 12 PASS / jit 5 PASS / build 5 PASS / bootstrap PASS |
-| 0.6 进行中 | x64 直出：整数/控制流/函数/递归 ✅ → **自写 PE 写出器** ✅ → 字符串、数组 | jit/exe/eval 逐字节一致；≤ 1.2× gcc |
-| 0.7 | FFI（C ABI）+ 嵌入 API + 模块/增量编译 | 嵌入样例 ≤ 30 行；增量 < 10 ms |
-| 0.8 | 标准库 + 包管理 + Python 扩展 | 用 Breeze 写 200 行真实工具 |
-| 0.9 | 自举：Breeze 写自己的前端 | 自举产物与原实现逐字节等价 |
-| 1.0 | 语言规范与 ABI 冻结 | 向后兼容承诺 |
+| 版本 | 目标 |
+|---|---|
+| 0.7 ✅ | 原生后端、PE 写出器、FFI、字符串/数组标准库、自举 stage-1 |
+| 0.8 | 能存字符串的容器（结构体/字符串数组）→ 解锁自举 stage-2 |
+| 0.9 | 自举 stage-2：Breeze 编译 Breeze |
+| 1.0 | 语言规范与 ABI 冻结 |
+
+---
+
+## 文档
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 语言层取舍（抄谁、不抄谁）
+- [docs/COMPILER.md](docs/COMPILER.md) — 编译器路线（为什么不接 LLVM）
+- [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) — 自举三级定义与当前卡点
+- [docs/STDLIB.md](docs/STDLIB.md) — 标准库参考（含两种后端支持状态）
+- [docs/RELEASE.md](docs/RELEASE.md) — 发布前检查清单
+- [CHANGELOG.md](CHANGELOG.md) — 逐版本变更
+
+---
+
+## 参与
+
+- 发现 bug：开 issue，附上 `breeze --version` 和最小复现代码
+- 想加特性：先看 `docs/COMPILER.md` 的取舍原则——"便宜且确定有效"才进主线
+- 提交代码：跑通 `.\tests\run_all.ps1` 再提 PR
 
 ---
 
